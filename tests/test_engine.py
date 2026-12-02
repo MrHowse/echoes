@@ -1,0 +1,128 @@
+import random
+from dataclasses import replace
+
+import pytest
+
+from echoes.bots import GreedyBot, RandomBot, play_game
+from echoes.config import GameConfig
+from echoes.engine import Action, claimant, legal_actions, step
+from echoes.state import GameState, TrackCard, new_game
+
+
+def total_cards(s: GameState) -> int:
+    return len(s.deck) + len(s.discard) + len(s.track_cards()) + sum(len(p.hand) for p in s.players)
+
+
+def cubes_of(s: GameState, seat: int) -> int:
+    p = s.players[seat]
+    return p.supply + p.reserve + sum(tc.cubes[seat] for tc in s.track_cards())
+
+
+def card_named(s: GameState, name: str) -> int:
+    return next(i for i, ct in enumerate(s.table) if ct.name == name)
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 5])
+def test_random_games_conserve_cards_and_cubes(n):
+    rng = random.Random(n)
+    for g in range(15):
+        s = new_game(n, seed=g, keep_log=False)
+        deck_size = total_cards(s)
+        bots = [RandomBot() for _ in range(n)]
+        while not s.game_over:
+            acts = legal_actions(s)
+            assert acts
+            step(s, bots[s.current].choose(s.determinize(s.current, rng), s.current, rng))
+            assert total_cards(s) == deck_size
+            for i in range(n):
+                assert cubes_of(s, i) == s.config.cube_cap
+        assert not s.track_cards()  # final cascade empties the track
+
+
+def test_same_seed_same_game():
+    def run():
+        s = new_game(3, seed=42)
+        play_game(s, [RandomBot()] * 3, random.Random(0))
+        return s.log
+    assert run() == run()
+
+
+def test_determinize_hides_only_hidden_info():
+    s = new_game(4, seed=1)
+    d = s.determinize(0, random.Random(5))
+    assert d.players[0].hand == s.players[0].hand
+    assert sorted(d.deck + sum((p.hand for p in d.players[1:]), [])) == \
+        sorted(s.deck + sum((p.hand for p in s.players[1:]), []))
+    assert [len(p.hand) for p in d.players] == [len(p.hand) for p in s.players]
+
+
+def _tc(owner, cubes):
+    return TrackCard(card=0, owner=owner, cubes=cubes)
+
+
+def test_claimant_rules():
+    s = new_game(3, seed=0)
+    assert claimant(_tc(0, [1, 0, 0]), s) == 0
+    assert claimant(_tc(0, [1, 2, 0]), s) == 1          # stolen
+    assert claimant(_tc(0, [2, 2, 0]), s) == 0          # owner wins ties
+    assert claimant(_tc(0, [1, 2, 2]), s) is None       # tie without owner fizzles
+    s2 = new_game(3, replace(GameConfig(), tie_rule="owner_then_seat"), seed=0)
+    assert claimant(_tc(0, [1, 2, 2]), s2) == 1         # next seat after owner
+    s3 = new_game(3, replace(GameConfig(), echo_to_owner=True), seed=0)
+    assert claimant(_tc(0, [0, 5, 0]), s3) == 0         # pure A
+
+
+def test_card_echoes_after_track_length_rounds_and_can_be_stolen():
+    cfg = replace(GameConfig(), rounds=5, turns_per_round=1, track_length=2)
+    s = new_game(2, cfg, seed=3)
+    wf = card_named(s, "Windfall")
+    # put a Windfall in A's hand
+    for p in s.players:
+        if wf in p.hand:
+            p.hand.remove(wf)
+    if wf in s.deck:
+        s.deck.remove(wf)
+    s.players[0].hand.append(wf)
+    step(s, Action("play", wf))                 # R1 A plays Windfall (stake 1)
+    step(s, Action("commit", None, (wf, wf)))   # R1 B commits 2 -> B leads
+    assert s.find(wf) == (1, 0)                 # entered slot 1 at round end
+    b_vp = s.players[1].vp
+    step(s, Action("draw")); step(s, Action("draw"))   # R2
+    assert s.find(wf) == (2, 0)
+    step(s, Action("draw")); step(s, Action("draw"))   # R3: echoes now
+    assert s.find(wf) is None
+    assert s.players[1].vp == b_vp + 6
+    assert s.stats.stolen == 1
+
+
+def test_manipulations_resolve_at_round_end_in_order():
+    cfg = replace(GameConfig(), turns_per_round=1, track_length=2)
+    s = new_game(2, cfg, seed=4)
+    a_card, rush = s.players[0].hand[0], card_named(s, "Rush")
+    for p in s.players:
+        if rush in p.hand:
+            p.hand.remove(rush)
+    if rush in s.deck:
+        s.deck.remove(rush)
+    s.players[0].hand[0] = card_named(s, "Harvest")
+    harvest = s.players[0].hand[0]
+    if harvest in s.deck:
+        s.deck.remove(harvest)
+    s.players[1].hand.append(rush)
+    step(s, Action("play", harvest))
+    step(s, Action("play", rush, (harvest,)))   # pending until round end
+    # round ended: Rush moved Harvest Incoming -> slot 1, then shift -> slot 2
+    assert s.find(harvest)[0] == 2
+    assert not s.pending
+
+
+def test_greedy_beats_random():
+    rng = random.Random(0)
+    wins = 0
+    for g in range(30):
+        s = new_game(2, seed=g, keep_log=False)
+        bots = [GreedyBot(), RandomBot()] if g % 2 == 0 else [RandomBot(), GreedyBot()]
+        play_game(s, bots, rng)
+        greedy = 0 if g % 2 == 0 else 1
+        wins += s.players[greedy].vp > s.players[1 - greedy].vp
+    assert wins >= 22  # sanity: the heuristic bot should be clearly better

@@ -1,0 +1,160 @@
+"""Game state. Plain data with a fast clone(); all rules live in engine.py."""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+
+from .cards import CardType, build_card_table
+from .config import GameConfig
+
+
+@dataclass
+class PlayerState:
+    hand: list[int]
+    supply: int        # cubes ready to use
+    reserve: int       # cubes not yet earned (gained via card effects)
+    vp: int = 0
+
+    def clone(self) -> PlayerState:
+        return PlayerState(list(self.hand), self.supply, self.reserve, self.vp)
+
+
+@dataclass
+class TrackCard:
+    card: int                  # physical card id
+    owner: int                 # seat that played it
+    cubes: list[int]           # cubes per seat
+
+    def clone(self) -> TrackCard:
+        return TrackCard(self.card, self.owner, list(self.cubes))
+
+
+@dataclass(frozen=True)
+class Pending:
+    """A manipulation waiting for round end. Targets are physical card ids."""
+    seat: int
+    card: int
+    kind: str
+    targets: tuple[int, ...]
+
+
+@dataclass
+class Stats:
+    echoes: int = 0
+    stolen: int = 0            # echo paid someone other than the owner
+    fizzled: int = 0           # tied with owner absent -> nobody paid
+    manip_fizzled: int = 0     # manipulation whose target had already left
+    actions: dict[str, int] = field(default_factory=lambda: {"play": 0, "draw": 0, "commit": 0, "pass": 0})
+    # per card type: [times played, echo VP paid out, times stolen]
+    by_type: dict[str, list[int]] = field(default_factory=dict)
+
+    def clone(self) -> Stats:
+        return Stats(self.echoes, self.stolen, self.fizzled, self.manip_fizzled,
+                     dict(self.actions), {k: list(v) for k, v in self.by_type.items()})
+
+
+@dataclass
+class GameState:
+    config: GameConfig
+    table: list[CardType]                # card id -> type (shared, never mutated)
+    players: list[PlayerState]
+    deck: list[int]
+    discard: list[int]
+    slots: list[list[TrackCard]]         # slots[0] = Incoming, slots[L] = echoes next
+    pending: list[Pending]
+    rng: random.Random
+    round: int = 1
+    turn_in_round: int = 0               # turns taken so far this round
+    start_seat: int = 0
+    game_over: bool = False
+    log: list[str] = field(default_factory=list)
+    stats: Stats = field(default_factory=Stats)
+    keep_log: bool = True
+
+    @property
+    def num_players(self) -> int:
+        return len(self.players)
+
+    @property
+    def current(self) -> int:
+        return (self.start_seat + self.turn_in_round) % self.num_players
+
+    def clone(self, keep_log: bool = False) -> GameState:
+        rng = random.Random()
+        rng.setstate(self.rng.getstate())
+        return GameState(
+            config=self.config,
+            table=self.table,
+            players=[p.clone() for p in self.players],
+            deck=list(self.deck),
+            discard=list(self.discard),
+            slots=[[tc.clone() for tc in slot] for slot in self.slots],
+            pending=list(self.pending),
+            rng=rng,
+            round=self.round,
+            turn_in_round=self.turn_in_round,
+            start_seat=self.start_seat,
+            game_over=self.game_over,
+            log=list(self.log) if keep_log else [],
+            stats=self.stats.clone(),
+            keep_log=keep_log,
+        )
+
+    # --- queries -----------------------------------------------------------
+
+    def track_cards(self) -> list[TrackCard]:
+        return [tc for slot in self.slots for tc in slot]
+
+    def find(self, card: int) -> tuple[int, int] | None:
+        """(slot index, position in slot) of a card on the track, or None."""
+        for s, slot in enumerate(self.slots):
+            for i, tc in enumerate(slot):
+                if tc.card == card:
+                    return s, i
+        return None
+
+    def name(self, card: int) -> str:
+        return f"{self.table[card].name}#{card}"
+
+    def determinize(self, seat: int, rng: random.Random) -> GameState:
+        """A copy in which everything `seat` cannot see (deck order, other
+        hands) is reshuffled. Bots only ever receive determinized copies, so
+        they cannot cheat by peeking."""
+        s = self.clone()
+        hidden = list(s.deck)
+        for i, p in enumerate(s.players):
+            if i != seat:
+                hidden.extend(p.hand)
+        rng.shuffle(hidden)
+        for i, p in enumerate(s.players):
+            if i != seat:
+                n = len(p.hand)
+                p.hand, hidden = hidden[:n], hidden[n:]
+        s.deck = hidden
+        s.rng = random.Random(rng.random())
+        return s
+
+
+def new_game(num_players: int, config: GameConfig | None = None, seed: int | None = None,
+             keep_log: bool = True) -> GameState:
+    if not 2 <= num_players <= 5:
+        raise ValueError("Contested Echoes supports 2-5 players")
+    config = config or GameConfig()
+    rng = random.Random(seed)
+    table = build_card_table(config.deck)
+    deck = list(range(len(table)))
+    rng.shuffle(deck)
+    players = []
+    for _ in range(num_players):
+        hand, deck = deck[:config.hand_size], deck[config.hand_size:]
+        players.append(PlayerState(hand, config.start_cubes, config.cube_cap - config.start_cubes))
+    state = GameState(
+        config=config, table=table, players=players, deck=deck, discard=[],
+        slots=[[] for _ in range(config.track_length + 1)], pending=[], rng=rng,
+        keep_log=keep_log,
+    )
+    for ct in config.deck:
+        state.stats.by_type[ct.name] = [0, 0, 0]
+    state.log.append(f"New game: {num_players} players, seed {seed}")
+    return state

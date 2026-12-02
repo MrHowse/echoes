@@ -1,0 +1,317 @@
+"""Rules engine: legal_actions(state) and step(state, action).
+
+Round structure (v0):
+  1. PLAY PHASE - starting with the start seat, players take turns around the
+     table, `turns_per_round` turns each. On a turn, do ONE of:
+       * Play a card: its NOW effect happens; the card goes to Incoming with
+         one of your cubes on it. Manipulation cards (delay/rush/swap/sabotage)
+         name their targets now, face up, but take effect at round end.
+       * Draw: draw `draw_count` cards (up to the hand limit).
+       * Commit: place up to `commit_cubes` cubes from your supply on any
+         cards on the track or in Incoming.
+  2. RESOLUTION - (a) manipulations resolve in the order they were played;
+     (b) cards in the last slot ECHO; (c) the track shifts one slot and
+     Incoming becomes slot 1.
+  3. The start seat moves one to the left.
+
+Every rule here must stay executable by people with cards and cubes.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from itertools import combinations, combinations_with_replacement
+
+from .cards import MANIPULATIONS, TARGETS_NEEDED, Effect
+from .state import GameState, Pending, TrackCard
+
+
+@dataclass(frozen=True)
+class Action:
+    kind: str                       # "play" | "draw" | "commit" | "pass"
+    card: int | None = None         # card played (kind == "play")
+    targets: tuple[int, ...] = ()   # card ids: manipulation targets, or cube placements
+
+    def describe(self, state: GameState) -> str:
+        if self.kind == "play":
+            assert self.card is not None
+            t = ", ".join(state.name(c) for c in self.targets)
+            return f"play {state.name(self.card)}" + (f" -> {t}" if t else "")
+        if self.kind == "commit":
+            return "commit cubes on " + ", ".join(state.name(c) for c in self.targets)
+        return self.kind
+
+
+# --------------------------------------------------------------------------
+# Queries
+# --------------------------------------------------------------------------
+
+def claimant(tc: TrackCard, state: GameState) -> int | None:
+    """Who an echo would pay right now. None = it fizzles."""
+    cfg = state.config
+    if cfg.echo_to_owner:
+        return tc.owner
+    best = max(tc.cubes)
+    if best == 0:
+        return tc.owner
+    leaders = [i for i, c in enumerate(tc.cubes) if c == best]
+    if len(leaders) == 1:
+        return leaders[0]
+    if tc.owner in leaders:
+        return tc.owner
+    if cfg.tie_rule == "owner_then_seat":
+        n = state.num_players
+        return min(leaders, key=lambda i: (i - tc.owner) % n)
+    return None
+
+
+def _placements(cards: list[int], k: int) -> list[tuple[int, ...]]:
+    """All ways to put 1..k cubes on the given cards (order irrelevant)."""
+    out: list[tuple[int, ...]] = []
+    for n in range(1, k + 1):
+        out.extend(combinations_with_replacement(cards, n))
+    return out
+
+
+def legal_actions(state: GameState) -> list[Action]:
+    if state.game_over:
+        return []
+    cfg = state.config
+    seat = state.current
+    me = state.players[seat]
+    on_track = [tc.card for tc in state.track_cards()]
+    L = cfg.track_length
+    # Cards whose cubes may still change (the echo slot can be locked).
+    open_cards = [tc.card for s, slot in enumerate(state.slots) for tc in slot
+                  if not (cfg.lock_echo_slot and s == L)]
+    actions: list[Action] = []
+
+    seen_types: set[tuple[str, str]] = set()
+    for card in me.hand:
+        ct = state.table[card]
+        # Identical copies give identical options; offer each type once.
+        if (ct.name, ct.kind) in seen_types:
+            continue
+        seen_types.add((ct.name, ct.kind))
+        stake = 1 if (cfg.auto_stake and me.supply > 0) else 0
+        if ct.kind == "rally":
+            actions.append(Action("play", card))
+            avail = min(cfg.rally_cubes, me.supply - stake)
+            for p in _placements(open_cards + [card], avail) if avail > 0 else []:
+                actions.append(Action("play", card, p))
+        elif ct.kind in MANIPULATIONS:
+            need = TARGETS_NEEDED[ct.kind]
+            pool = open_cards if ct.kind == "sabotage" else on_track
+            if len(pool) < need:
+                continue
+            for targets in combinations(pool, need):
+                actions.append(Action("play", card, targets))
+        else:
+            actions.append(Action("play", card))
+
+    if len(me.hand) < cfg.hand_limit and (state.deck or state.discard):
+        actions.append(Action("draw"))
+
+    if me.supply > 0 and open_cards:
+        for p in _placements(open_cards, min(cfg.commit_cubes, me.supply)):
+            actions.append(Action("commit", None, p))
+
+    if not actions:
+        actions.append(Action("pass"))
+    return actions
+
+
+# --------------------------------------------------------------------------
+# Mutation
+# --------------------------------------------------------------------------
+
+def _log(state: GameState, msg: str) -> None:
+    if state.keep_log:
+        state.log.append(msg)
+
+
+def _draw(state: GameState, seat: int, n: int) -> int:
+    p = state.players[seat]
+    drawn = 0
+    for _ in range(n):
+        if len(p.hand) >= state.config.hand_limit:
+            break
+        if not state.deck:
+            if not state.discard:
+                break
+            state.deck, state.discard = state.discard, []
+            state.rng.shuffle(state.deck)
+            _log(state, "  (discard reshuffled into deck)")
+        p.hand.append(state.deck.pop())
+        drawn += 1
+    return drawn
+
+
+def _apply_effect(state: GameState, seat: int, eff: Effect) -> None:
+    p = state.players[seat]
+    p.vp += eff.vp
+    gained = min(eff.cubes, p.reserve)
+    p.reserve -= gained
+    p.supply += gained
+    if eff.draw:
+        _draw(state, seat, eff.draw)
+
+
+def _place(state: GameState, seat: int, card: int) -> None:
+    loc = state.find(card)
+    assert loc is not None, f"card {card} is not on the track"
+    s, i = loc
+    p = state.players[seat]
+    assert p.supply > 0
+    p.supply -= 1
+    state.slots[s][i].cubes[seat] += 1
+
+
+def step(state: GameState, action: Action) -> None:
+    """Apply one action for the current seat; resolves the round when it ends."""
+    if state.game_over:
+        raise ValueError("game is over")
+    cfg = state.config
+    seat = state.current
+    me = state.players[seat]
+    state.stats.actions[action.kind] += 1
+    _log(state, f"R{state.round} {chr(65 + seat)}: {action.describe(state)}")
+
+    if action.kind == "play":
+        card = action.card
+        assert card is not None and card in me.hand, "card not in hand"
+        ct = state.table[card]
+        me.hand.remove(card)
+        state.stats.by_type[ct.name][0] += 1
+        tc = TrackCard(card, seat, [0] * state.num_players)
+        if cfg.auto_stake and me.supply > 0:
+            me.supply -= 1
+            tc.cubes[seat] = 1
+        state.slots[0].append(tc)
+        _apply_effect(state, seat, ct.now)
+        if ct.kind == "rally":
+            assert len(action.targets) <= cfg.rally_cubes
+            for t in action.targets:
+                _place(state, seat, t)
+        elif ct.kind in MANIPULATIONS:
+            assert len(action.targets) == TARGETS_NEEDED[ct.kind]
+            assert card not in action.targets
+            state.pending.append(Pending(seat, card, ct.kind, action.targets))
+    elif action.kind == "draw":
+        _draw(state, seat, cfg.draw_count)
+    elif action.kind == "commit":
+        assert 0 < len(action.targets) <= cfg.commit_cubes
+        for t in action.targets:
+            _place(state, seat, t)
+    elif action.kind != "pass":
+        raise ValueError(f"unknown action {action.kind!r}")
+
+    state.turn_in_round += 1
+    if state.turn_in_round >= cfg.turns_per_round * state.num_players:
+        _end_round(state)
+
+
+def resolve_manipulations(state: GameState) -> None:
+    """Round-end step (a). Public so bots can preview its effect on a copy."""
+    L = state.config.track_length
+    for pm in state.pending:
+        locs = [state.find(t) for t in pm.targets]
+        if any(loc is None for loc in locs):
+            state.stats.manip_fizzled += 1
+            _log(state, f"  {state.name(pm.card)} fizzles (target gone)")
+            continue
+        if pm.kind in ("delay", "rush"):
+            s, i = locs[0]  # type: ignore[misc]
+            new_s = max(0, s - 1) if pm.kind == "delay" else min(L, s + 1)
+            if new_s != s:
+                tc = state.slots[s].pop(i)
+                state.slots[new_s].append(tc)
+            _log(state, f"  {state.name(pm.card)}: {state.name(pm.targets[0])} slot {s} -> {new_s}")
+        elif pm.kind == "swap":
+            (s1, i1), (s2, i2) = locs  # type: ignore[misc]
+            a, b = state.slots[s1][i1], state.slots[s2][i2]
+            state.slots[s1][i1], state.slots[s2][i2] = b, a
+            _log(state, f"  {state.name(pm.card)}: swapped {state.name(a.card)} and {state.name(b.card)}")
+        elif pm.kind == "sabotage":
+            s, i = locs[0]  # type: ignore[misc]
+            tc = state.slots[s][i]
+            removed = 0
+            for _ in range(state.config.sabotage_strength):
+                victims = [j for j in range(state.num_players) if j != pm.seat and tc.cubes[j] > 0]
+                if not victims:
+                    break
+                v = max(victims, key=lambda j: (tc.cubes[j], -((j - pm.seat) % state.num_players)))
+                tc.cubes[v] -= 1
+                state.players[v].supply += 1
+                removed += 1
+            _log(state, f"  {state.name(pm.card)}: removed {removed} cube(s) from {state.name(tc.card)}")
+    state.pending = []
+
+
+def _echo_last_slot(state: GameState) -> None:
+    L = state.config.track_length
+    for tc in state.slots[L]:
+        ct = state.table[tc.card]
+        who = claimant(tc, state)
+        state.stats.echoes += 1
+        if who is None:
+            state.stats.fizzled += 1
+            _log(state, f"  ECHO {state.name(tc.card)}: tied, fizzles")
+        else:
+            if who != tc.owner:
+                state.stats.stolen += 1
+                state.stats.by_type[ct.name][2] += 1
+            state.stats.by_type[ct.name][1] += ct.echo.vp
+            _log(state, f"  ECHO {state.name(tc.card)} -> {chr(65 + who)}"
+                        f"{' (stolen from ' + chr(65 + tc.owner) + ')' if who != tc.owner else ''}: {ct.echo.describe()}")
+        # Cubes go home before the effect, so echoed cubes are usable next round.
+        for seat, n in enumerate(tc.cubes):
+            state.players[seat].supply += n
+        state.discard.append(tc.card)
+        if who is not None:
+            _apply_effect(state, who, ct.echo)
+    state.slots[L] = []
+
+
+def _shift(state: GameState) -> None:
+    L = state.config.track_length
+    for s in range(L, 0, -1):
+        state.slots[s] = state.slots[s - 1]
+    state.slots[0] = []
+
+
+def _end_round(state: GameState) -> None:
+    _log(state, f"-- End of round {state.round} --")
+    resolve_manipulations(state)
+    _echo_last_slot(state)
+    _shift(state)
+    state.turn_in_round = 0
+    state.start_seat = (state.start_seat + 1) % state.num_players
+    if state.round >= state.config.rounds:
+        _end_game(state)
+    else:
+        state.round += 1
+
+
+def _end_game(state: GameState) -> None:
+    L = state.config.track_length
+    if state.config.final_cascade:
+        _log(state, "-- Final cascade --")
+        for _ in range(L):
+            _echo_last_slot(state)
+            _shift(state)
+    else:
+        for tc in state.track_cards():
+            for seat, n in enumerate(tc.cubes):
+                state.players[seat].supply += n
+            state.discard.append(tc.card)
+        state.slots = [[] for _ in range(L + 1)]
+    state.game_over = True
+    _log(state, "Final: " + ", ".join(f"{chr(65 + i)} {p.vp} VP" for i, p in enumerate(state.players)))
+
+
+def winners(state: GameState) -> list[int]:
+    """Highest VP; ties broken by cubes in supply, then shared."""
+    key = [(p.vp, p.supply) for p in state.players]
+    best = max(key)
+    return [i for i, k in enumerate(key) if k == best]
