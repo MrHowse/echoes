@@ -116,7 +116,7 @@ def legal_actions(state: GameState) -> list[Action]:
         for p in _placements(open_cards, min(cfg.commit_cubes, me.supply)):
             actions.append(Action("commit", None, p))
 
-    if not actions:
+    if not actions or cfg.turn_structure == "hold":
         actions.append(Action("pass"))
     return actions
 
@@ -206,9 +206,30 @@ def step(state: GameState, action: Action) -> None:
     elif action.kind != "pass":
         raise ValueError(f"unknown action {action.kind!r}")
 
+    if cfg.turn_structure == "hold":
+        _advance_hold(state, seat, acted=action.kind != "pass")
+        return
     state.turn_in_round += 1
     if state.turn_in_round >= cfg.turns_per_round * state.num_players:
         _end_round(state)
+
+
+def _advance_hold(state: GameState, seat: int, acted: bool) -> None:
+    """Hold structure: acting spends a token and re-opens the round for
+    everyone; the round ends once every player who still has tokens has
+    passed since the last action."""
+    n = state.num_players
+    if acted:
+        state.tokens[seat] -= 1
+        state.passed = [False] * n
+    else:
+        state.passed[seat] = True
+    if all(state.passed[i] or state.tokens[i] == 0 for i in range(n)):
+        _end_round(state)
+        return
+    state.turn_in_round += 1
+    while state.tokens[state.current] == 0 or state.passed[state.current]:
+        state.turn_in_round += 1
 
 
 def resolve_manipulations(state: GameState) -> None:
@@ -291,6 +312,22 @@ def _end_round(state: GameState) -> None:
         _end_game(state)
     else:
         state.round += 1
+        _start_round(state)
+
+
+def _start_round(state: GameState) -> None:
+    cfg = state.config
+    n = state.num_players
+    rotation = [(state.start_seat + i) % n for i in range(n)]
+    by_score = cfg.turn_order == "score" or (cfg.turn_order == "score_final" and state.round == cfg.rounds)
+    if by_score:
+        # Leader acts first, so the trailing player gets the last word.
+        pos = {seat: k for k, seat in enumerate(rotation)}
+        rotation.sort(key=lambda i: (-state.players[i].vp, pos[i]))
+    state.order = rotation
+    state.tokens = [cfg.turns_per_round] * n
+    state.passed = [False] * n
+    _log(state, f"-- Round {state.round}: order " + " ".join(chr(65 + i) for i in state.order) + " --")
 
 
 def _end_game(state: GameState) -> None:

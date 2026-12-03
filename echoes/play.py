@@ -28,7 +28,7 @@ def render(state: GameState, viewer: int | None) -> str:
         lines = ["\n==== Game over ===="]
     else:
         lines = [f"\n==== Round {state.round}/{cfg.rounds} - turn {state.turn_in_round + 1}"
-                 f"/{cfg.turns_per_round * state.num_players} - start player {seat(state.start_seat)} ===="]
+                 f" - order {' '.join(seat(i) for i in state.order)} ===="]
     for i, p in enumerate(state.players):
         mark = "  <- to play" if i == state.current and not state.game_over else ""
         lines.append(f"  {seat(i)}: {p.vp:3d} VP  cubes {p.supply} (reserve {p.reserve})  hand {len(p.hand)}{mark}")
@@ -69,6 +69,8 @@ def human_turn(state: GameState) -> Action:
     print("\nCommands:  p <card#> [target# ...]   play a card (targets are track card numbers)")
     print("           d                          draw", state.config.draw_count)
     print("           c <target#> [target#]      commit cubes (repeat a number to stack)")
+    if state.config.turn_structure == "hold":
+        print("           x                          pass (you may act again if anyone acts after you)")
     print("           r                          card reference      q  quit")
     while True:
         words = ask(f"{seat(state.current)}> ").split()
@@ -88,6 +90,8 @@ def human_turn(state: GameState) -> Action:
             continue
         if cmd == "d":
             want = Action("draw")
+        elif cmd == "x":
+            want = Action("pass")
         elif cmd == "c":
             want = Action("commit", None, tuple(sorted(ids)))
         elif cmd == "p" and ids:

@@ -67,6 +67,9 @@ class GameState:
     round: int = 1
     turn_in_round: int = 0               # turns taken so far this round
     start_seat: int = 0
+    order: list[int] = field(default_factory=list)    # seat order this round
+    tokens: list[int] = field(default_factory=list)   # actions left this round ("hold" structure)
+    passed: list[bool] = field(default_factory=list)  # passed since the last action ("hold")
     game_over: bool = False
     log: list[str] = field(default_factory=list)
     stats: Stats = field(default_factory=Stats)
@@ -78,7 +81,12 @@ class GameState:
 
     @property
     def current(self) -> int:
-        return (self.start_seat + self.turn_in_round) % self.num_players
+        n = self.num_players
+        t = self.turn_in_round
+        i = t % n
+        if self.config.turn_pattern == "snake" and self.config.turn_structure == "fixed" and (t // n) % 2:
+            i = n - 1 - i
+        return self.order[i]
 
     def clone(self, keep_log: bool = False) -> GameState:
         rng = random.Random()
@@ -95,6 +103,9 @@ class GameState:
             round=self.round,
             turn_in_round=self.turn_in_round,
             start_seat=self.start_seat,
+            order=list(self.order),
+            tokens=list(self.tokens),
+            passed=list(self.passed),
             game_over=self.game_over,
             log=list(self.log) if keep_log else [],
             stats=self.stats.clone(),
@@ -137,11 +148,12 @@ class GameState:
 
 
 def new_game(num_players: int, config: GameConfig | None = None, seed: int | None = None,
-             keep_log: bool = True) -> GameState:
+             keep_log: bool = True, rng: random.Random | None = None) -> GameState:
+    """`rng` lets tests inject a replaying RNG (see tests/test_parity.py)."""
     if not 2 <= num_players <= 5:
         raise ValueError("Contested Echoes supports 2-5 players")
     config = config or GameConfig()
-    rng = random.Random(seed)
+    rng = rng or random.Random(seed)
     table = build_card_table(config.deck)
     deck = list(range(len(table)))
     rng.shuffle(deck)
@@ -154,6 +166,9 @@ def new_game(num_players: int, config: GameConfig | None = None, seed: int | Non
         slots=[[] for _ in range(config.track_length + 1)], pending=[], rng=rng,
         keep_log=keep_log,
     )
+    state.order = list(range(num_players))
+    state.tokens = [config.turns_per_round] * num_players
+    state.passed = [False] * num_players
     for ct in config.deck:
         state.stats.by_type[ct.name] = [0, 0, 0]
     state.log.append(f"New game: {num_players} players, seed {seed}")

@@ -60,13 +60,15 @@ class GreedyBot(Bot):
         assert best is not None
         return best
 
-    def evaluate(self, state: GameState, seat: int) -> float:
+    def evaluate(self, state: GameState, seat: int, preview_manips: bool = True) -> float:
         if state.game_over:
             vps = [p.vp for p in state.players]
             others = max(v for i, v in enumerate(vps) if i != seat)
             return 100.0 * (vps[seat] - others)
-        preview = state.clone()
-        resolve_manipulations(preview)
+        preview = state
+        if preview_manips and state.pending:
+            preview = state.clone()
+            resolve_manipulations(preview)
         cfg = state.config
         time_left = (cfg.rounds - state.round + 1) / cfg.rounds
         value = [0.0] * state.num_players
@@ -83,7 +85,106 @@ class GreedyBot(Bot):
         return value[seat] - others
 
 
-BOTS = {"random": RandomBot, "greedy": GreedyBot}
+def random_action(state: GameState, rng: random.Random) -> Action:
+    """Uniform over action kinds, then over that kind's options."""
+    acts = legal_actions(state)
+    kinds = sorted({a.kind for a in acts})
+    k = rng.choice(kinds)
+    return rng.choice([a for a in acts if a.kind == k])
+
+
+class MonteCarloBot(Bot):
+    """Determinized flat Monte Carlo search.
+
+    1. Shortlist the `candidates` best actions by one-ply greedy score.
+    2. For each of `samples` imagined worlds (hidden cards re-dealt at random),
+       play every shortlisted action, then let ALL players continue with a
+       fast rollout policy for `horizon` more rounds (None = to game end).
+    3. Score the outcome (VP margin over the best opponent, plus a win bonus
+       at game end) and pick the action with the best average.
+
+    The rollouts are what make it anticipate replies, which the greedy bot
+    cannot: "if I commit here, what will the next players do about it?"
+    The same imagined worlds are reused for every candidate (common random
+    numbers), so candidates are compared fairly.
+    """
+
+    name = "mc"
+
+    def __init__(self, candidates: int = 6, samples: int = 16, horizon: int | None = 1,
+                 rollout_k: int = 3, epsilon: float = 0.15, win_bonus: float = 3.0):
+        self.candidates = candidates
+        self.samples = samples
+        self.horizon = horizon
+        self.rollout_k = rollout_k
+        self.epsilon = epsilon
+        self.win_bonus = win_bonus
+        self.greedy = GreedyBot(noise=0.0)
+
+    def choose(self, state: GameState, seat: int, rng: random.Random) -> Action:
+        acts = legal_actions(state)
+        if len(acts) == 1:
+            return acts[0]
+        scored = []
+        for a in acts:
+            s = state.clone()
+            step(s, a)
+            scored.append((self.greedy.evaluate(s, seat), rng.random(), a))
+        scored.sort(key=lambda t: (t[0], t[1]), reverse=True)
+        cands = [a for _, _, a in scored[:self.candidates]]
+        # Keep one Draw in the shortlist so it is always properly considered.
+        draw = next((a for a in acts if a.kind == "draw"), None)
+        if draw is not None and draw not in cands:
+            cands.append(draw)
+        stop_round = None if self.horizon is None else state.round + self.horizon
+        totals = [0.0] * len(cands)
+        for _ in range(self.samples):
+            world = rng.randrange(2**31)
+            for i, a in enumerate(cands):
+                r = random.Random(world)
+                s = state.determinize(seat, r)
+                step(s, a)
+                self._rollout(s, r, stop_round)
+                totals[i] += self._value(s, seat)
+        best = max(range(len(cands)), key=lambda i: totals[i])
+        return cands[best]
+
+    def _rollout(self, s: GameState, r: random.Random, stop_round: int | None) -> None:
+        while not s.game_over and (stop_round is None or s.round <= stop_round):
+            if r.random() < self.epsilon:
+                step(s, random_action(s, r))
+                continue
+            acts = legal_actions(s)
+            if len(acts) > self.rollout_k:
+                # sample kind-first so commits don't crowd out other options
+                pool = [random_action(s, r) for _ in range(self.rollout_k)]
+            else:
+                pool = acts
+            me = s.current
+            best, best_v = pool[0], float("-inf")
+            for a in pool:
+                t = s.clone()
+                step(t, a)
+                v = self.greedy.evaluate(t, me, preview_manips=False)
+                if v > best_v:
+                    best, best_v = a, v
+            step(s, best)
+
+    def _value(self, s: GameState, seat: int) -> float:
+        if s.game_over:
+            vps = [p.vp for p in s.players]
+            margin = vps[seat] - max(v for i, v in enumerate(vps) if i != seat)
+            return margin + (self.win_bonus if margin > 0 else 0.0)
+        return self.greedy.evaluate(s, seat)
+
+
+BOTS = {
+    "random": RandomBot,
+    "greedy": GreedyBot,
+    "mc": MonteCarloBot,
+    "mcfast": lambda: MonteCarloBot(candidates=4, samples=8),
+    "mcdeep": lambda: MonteCarloBot(candidates=8, samples=32, horizon=2),
+}
 
 
 def make_bot(name: str) -> Bot:

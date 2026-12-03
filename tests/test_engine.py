@@ -126,3 +126,54 @@ def test_greedy_beats_random():
         greedy = 0 if g % 2 == 0 else 1
         wins += s.players[greedy].vp > s.players[1 - greedy].vp
     assert wins >= 22  # sanity: the heuristic bot should be clearly better
+
+
+def _play_out(cfg, n=4, seed=0):
+    rng = random.Random(seed)
+    s = new_game(n, cfg, seed=seed, keep_log=False)
+    play_game(s, [RandomBot() for _ in range(n)], rng)
+    return s
+
+
+@pytest.mark.parametrize("variant", [
+    dict(turn_order="score"), dict(turn_order="score_final"), dict(turn_pattern="snake"),
+    dict(turn_structure="hold"), dict(turn_structure="hold", turn_order="score"),
+])
+def test_variants_complete_and_conserve(variant):
+    cfg = replace(GameConfig(), **variant)
+    for g in range(10):
+        s = _play_out(cfg, n=2 + g % 4, seed=g)
+        assert s.game_over and not s.track_cards()
+        for i in range(s.num_players):
+            assert cubes_of(s, i) == cfg.cube_cap
+
+
+def test_snake_order():
+    s = new_game(3, replace(GameConfig(), turn_pattern="snake"), seed=0)
+    seen = []
+    for _ in range(6):
+        seen.append(s.current)
+        step(s, Action("draw") if len(s.players[s.current].hand) < 7 else legal_actions(s)[0])
+    assert seen == [0, 1, 2, 2, 1, 0]
+
+
+def test_score_order_puts_leader_first():
+    cfg = replace(GameConfig(), turn_order="score", turns_per_round=1)
+    s = new_game(3, cfg, seed=0)
+    s.players[2].vp = 10
+    s.players[0].vp = 5
+    for _ in range(3):
+        step(s, Action("draw"))
+    assert s.order == [2, 0, 1]
+
+
+def test_hold_round_ends_when_all_pass_and_reopens_after_action():
+    cfg = replace(GameConfig(), turn_structure="hold", turns_per_round=2)
+    s = new_game(3, cfg, seed=0)
+    step(s, Action("pass"))          # A passes
+    step(s, Action("draw"))          # B acts -> A may act again
+    step(s, Action("pass"))          # C passes
+    assert s.current == 0 and s.round == 1
+    step(s, Action("pass"))          # A passes
+    step(s, Action("pass"))          # B passes (still has a token)
+    assert s.round == 2              # everyone passed since B's action

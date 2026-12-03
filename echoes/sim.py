@@ -10,9 +10,11 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import statistics
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import fields, replace
 
 from .bots import make_bot, play_game
@@ -21,8 +23,34 @@ from .engine import winners
 from .state import new_game
 
 
-def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed: int) -> dict:
+def _play_one(job: tuple) -> dict:
+    """Play one game in a worker process; return a picklable summary."""
+    num_players, lineup, config, game_seed, bot_seed = job
+    bots = [make_bot(n) for n in lineup]
+    state = new_game(num_players, config, seed=game_seed, keep_log=False)
+    play_game(state, bots, random.Random(bot_seed))
+    st = state.stats
+    return dict(lineup=lineup, winners=winners(state), vps=[p.vp for p in state.players],
+                echoes=st.echoes, stolen=st.stolen, fizzled=st.fizzled,
+                manip_fizzled=st.manip_fizzled, actions=dict(st.actions),
+                by_type={k: list(v) for k, v in st.by_type.items()})
+
+
+def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed: int,
+        workers: int | None = None) -> dict:
     rng = random.Random(seed)
+    jobs = []
+    for g in range(games):
+        # Rotate the bot line-up so seat effects and bot effects separate.
+        lineup = seats[g % num_players:] + seats[:g % num_players]
+        jobs.append((num_players, lineup, config, rng.randrange(2**31), rng.randrange(2**31)))
+    workers = workers or os.cpu_count() or 1
+    if workers > 1 and games > 1:
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            results = list(ex.map(_play_one, jobs, chunksize=max(1, games // (workers * 4))))
+    else:
+        results = [_play_one(j) for j in jobs]
+
     seat_wins = [0.0] * num_players
     bot_wins: dict[str, float] = {}
     bot_seats: dict[str, int] = {}
@@ -31,29 +59,23 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
     echoes = stolen = fizzled = manip_fizzled = 0
     actions = {"play": 0, "draw": 0, "commit": 0, "pass": 0}
     by_type: dict[str, list[int]] = {}
-    for g in range(games):
-        # Rotate bot line-up so seat effects and bot effects separate.
-        lineup = seats[g % num_players:] + seats[:g % num_players]
-        bots = [make_bot(n) for n in lineup]
-        state = new_game(num_players, config, seed=rng.randrange(2**31), keep_log=False)
-        play_game(state, bots, rng)
-        w = winners(state)
+    for res in results:
+        lineup, w = res["lineup"], res["winners"]
         for i in w:
             seat_wins[i] += 1 / len(w)
             bot_wins[lineup[i]] = bot_wins.get(lineup[i], 0) + 1 / len(w)
         for n in lineup:
             bot_seats[n] = bot_seats.get(n, 0) + 1
-        vps = sorted((p.vp for p in state.players), reverse=True)
+        vps = sorted(res["vps"], reverse=True)
         scores.extend(vps)
         margins.append(vps[0] - vps[1])
-        st = state.stats
-        echoes += st.echoes
-        stolen += st.stolen
-        fizzled += st.fizzled
-        manip_fizzled += st.manip_fizzled
-        for k, v in st.actions.items():
+        echoes += res["echoes"]
+        stolen += res["stolen"]
+        fizzled += res["fizzled"]
+        manip_fizzled += res["manip_fizzled"]
+        for k, v in res["actions"].items():
             actions[k] += v
-        for k, v in st.by_type.items():
+        for k, v in res["by_type"].items():
             acc = by_type.setdefault(k, [0, 0, 0])
             for j in range(3):
                 acc[j] += v[j]
@@ -105,6 +127,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--players", default="2,3,4,5", help="comma list of player counts")
     ap.add_argument("--seats", default=None, help="comma list of bot names per seat (default: all greedy)")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--workers", type=int, default=None, help="parallel processes (default: all cores)")
     ap.add_argument("--echo-to-owner", action="store_true", help="pure-A variant: echoes always pay the owner")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="override a GameConfig field")
     args = ap.parse_args(argv)
@@ -117,7 +140,7 @@ def main(argv: list[str] | None = None) -> None:
         if len(seats) != n:
             raise SystemExit(f"--seats needs {n} names for {n} players")
         t0 = time.perf_counter()
-        r = run(n, args.games, seats, config, args.seed)
+        r = run(n, args.games, seats, config, args.seed, args.workers)
         print(report(r))
         print(f"({time.perf_counter() - t0:.1f}s)")
 

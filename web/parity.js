@@ -1,0 +1,30 @@
+// Record random games from the JS engine for tests/test_parity.py.
+//   node web/parity.js > tests/fixtures/parity.json
+const E = require("./engine.js");
+const VARIANTS = [
+  {}, { echo_to_owner: true }, { tie_rule: "owner_then_seat" }, { final_cascade: false },
+  { lock_echo_slot: true }, { turn_order: "score" }, { turn_order: "score_final" },
+  { turn_pattern: "snake" }, { turn_structure: "hold" }, { track_length: 3, rounds: 7 },
+];
+const games = [];
+let g = 0;
+for (const variant of VARIANTS) {
+  for (let n = 2; n <= 5; n++) {
+    for (let rep = 0; rep < 3; rep++, g++) {
+      const rng = E.makeRng(1000 + g);
+      rng.trace = [];
+      const s = E.newGame(n, variant, 1000 + g, { rng });
+      const bot = E.makeRng(5000 + g);
+      const actions = [];
+      while (!s.gameOver) {
+        // mix of random and greedy so commits/manipulations both get exercised
+        const a = bot.random() < 0.5 ? E.botMove(s, "random", bot) : E.botMove(s, "greedy", bot);
+        actions.push({ kind: a.kind, card: a.card, targets: a.targets });
+        E.step(s, a);
+      }
+      games.push({ n, config: variant, shuffles: rng.trace, actions, log: s.log.slice(1),
+                   vps: s.players.map((p) => p.vp) });
+    }
+  }
+}
+process.stdout.write(JSON.stringify(games));

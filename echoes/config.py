@@ -26,10 +26,21 @@ class GameConfig:
     tie_rule: str = "owner_then_fizzle"  # or "owner_then_seat"
     final_cascade: bool = True        # after the last round, everything left on the track echoes
     lock_echo_slot: bool = False      # no cubes may be added to/removed from cards in the echo slot
+    # --- turn-order variants (the "last word" workshop) ---
+    turn_order: str = "rotate"        # "rotate" | "score" (leader acts first, trailer last) | "score_final"
+    turn_pattern: str = "cycle"       # "cycle" A B C D A B C D | "snake" A B C D D C B A
+    turn_structure: str = "fixed"     # "fixed" turns | "hold": spend action tokens or pass; round ends
+                                      #   when everyone with tokens has passed since the last action
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
 
     def __post_init__(self) -> None:
         if self.tie_rule not in ("owner_then_fizzle", "owner_then_seat"):
             raise ValueError(f"unknown tie_rule {self.tie_rule!r}")
+        if self.turn_order not in ("rotate", "score", "score_final"):
+            raise ValueError(f"unknown turn_order {self.turn_order!r}")
+        if self.turn_pattern not in ("cycle", "snake"):
+            raise ValueError(f"unknown turn_pattern {self.turn_pattern!r}")
+        if self.turn_structure not in ("fixed", "hold"):
+            raise ValueError(f"unknown turn_structure {self.turn_structure!r}")
         if self.track_length < 1:
             raise ValueError("track_length must be >= 1")
