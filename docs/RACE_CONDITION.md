@@ -33,9 +33,8 @@ lock the data you need, and make it execute on your terms.
     without saying XOR). Keep the card face down in your heap.
   - **Bank it**: score points equal to its pips.
 - When your register equals your sheet's output: reveal the sheet, score its bonus,
-  draw a new sheet and **reset your register to its INPUT** (as built; this keeps every
-  sheet a true input -> output program and makes its distance known in advance).
-  Alternative to test: ignore the new INPUT and carry on from the current register.
+  draw a new sheet and **reset your register to its INPUT** (user decision, 3 Dec 2026:
+  keeps every sheet a true input -> output program with a known distance).
 - Sheets need 1 or 2 bits flipped; bonus = 4 VP per bit (4 or 8). See tuning below.
 - Final score = banked points + completed sheet bonuses. Most points wins.
 
