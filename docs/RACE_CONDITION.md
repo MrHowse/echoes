@@ -36,7 +36,7 @@ lock the data you need, and make it execute on your terms.
   draw a new sheet and **reset your register to its INPUT** (as built; this keeps every
   sheet a true input -> output program and makes its distance known in advance).
   Alternative to test: ignore the new INPUT and carry on from the current register.
-- Sheet bonus = 3 VP per bit the sheet needs flipped (a 2-bit sheet is worth 6, 3-bit 9).
+- Sheets need 1 or 2 bits flipped; bonus = 4 VP per bit (4 or 8). See tuning below.
 - Final score = banked points + completed sheet bonuses. Most points wins.
 
 Why this shape:
@@ -70,6 +70,35 @@ player then captures no more than a fair share, and seat skew is within chance a
 both counts. Without freezing, the active player has an edge at 3p (39-43%).
 Ties for first stay high (8-28%); the payload scoring needs to fix that.
 Recommended: per-turn CPU, front card frozen, depth 5-7 (settle with more games).
+
+## Program sheet tuning (3 Dec 2026)
+Monte Carlo bots (`mcfast`) in every seat, 100 games per cell, preset as below.
+"sh/p" = programs completed per player per game. Target was about 1.5-2.
+
+| Variant | 3p sh/p | 3p skew | 3p ties | 4p sh/p | 4p skew | 4p ties |
+|---|---|---|---|---|---|---|
+| 2-3 bits, 3 VP/bit (v1 build) | 1.3 | 2.8 | 12% | 1.3 | 7.0 | 13% |
+| 2-3 bits, 4 VP/bit | 1.3 | 2.8 | 11% | 1.4 | 5.0 | 5% |
+| 2-3 bits, 5 VP/bit | 1.4 | 5.2 | 5% | 1.4 | 5.5 | 8% |
+| 2-3 bits, depth 5 | 1.2 | 11.3 | 11% | 1.3 | 3.0 | 18% |
+| 1-2 bits, 3 VP/bit | 1.5 | 3.8 | 15% | 1.6 | 4.0 | 11% |
+| **1-2 bits, 4 VP/bit (new default)** | **1.7** | 8.3 | 6% | **1.9** | 5.5 | 16% |
+
+Reading:
+- Only the easier sheets (1-2 bits) reach the target. They are the new default, at
+  4 VP per bit (a sheet is worth 4 or 8).
+- Seat skew is within chance everywhere except depth 5 at 3p (11.3) and, borderline,
+  the new default at 3p (8.3). With 100 games the 90th percentile from chance alone is
+  about 9, so this needs a re-run with more games before we trust or reject it.
+- Ties for first bounce between 5% and 18% with no clear pattern. At 100 games the
+  noise on a tie rate is roughly +/-3-4 points, so no variant has clearly fixed ties.
+- The active player captures a fair share (25% at 4p, 30-33% at 3p).
+
+Action mix (greedy bots, 30 games at 4p): of 48 turns per game, about 19 load a card,
+26 place locks and 2 fetch. So only about 19 cards execute per game, about 5 per
+player. Placing locks is the dominant action. Watch whether human players find that
+dull; levers if so: cheaper loading (load + 1 free lock), fewer locks per placement,
+or a smaller lock supply.
 
 ## Deliberately left out of v1
 - Operand cards (a second card sets JMP's distance). Good idea, but a third use per

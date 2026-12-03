@@ -42,11 +42,11 @@ EVEN_ROUNDS = {2: dict(rounds=6), 3: dict(rounds=6), 4: dict(rounds=4, turns_per
 
 RACE_VARIANTS: dict[str, dict] = {
     "race": {},
-    "race_bonus4": dict(sheet_bonus_per_bit=4),
     "race_bonus5": dict(sheet_bonus_per_bit=5),
     "race_depth5": dict(pipeline_depth=5),
-    "race_dist12": dict(sheet_distances=(1, 2)),
-    "race_dist12_b4": dict(sheet_distances=(1, 2), sheet_bonus_per_bit=4),
+    # tuned 2026-12-03: the preset now uses sheet_distances=(1, 2), sheet_bonus_per_bit=4
+    "race_v0_sheets": dict(sheet_distances=(2, 3), sheet_bonus_per_bit=3),
+    "race_b3": dict(sheet_bonus_per_bit=3),
 }
 
 

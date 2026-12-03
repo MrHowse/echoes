@@ -61,6 +61,7 @@ def race_condition(**overrides) -> GameConfig:
     """The Race Condition preset: per-turn CPU, front card frozen, scheduler turn
     order, registers and program sheets."""
     base = dict(deck=RACE_DECK, payload=True, cpu_cycle="turn", pipeline_depth=6,
-                lock_echo_slot=True, turn_order="score")
+                lock_echo_slot=True, turn_order="score",
+                sheet_distances=(1, 2), sheet_bonus_per_bit=4)
     base.update(overrides)
     return GameConfig(**base)

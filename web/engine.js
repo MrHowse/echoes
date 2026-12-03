@@ -61,7 +61,8 @@ const Echoes = (() => {
   };
   // Mirror echoes/config.py race_condition()
   const RACE_CONFIG = { deck: RACE_DECK, payload: true, cpu_cycle: "turn", pipeline_depth: 6,
-                        lock_echo_slot: true, turn_order: "score" };
+                        lock_echo_slot: true, turn_order: "score",
+                        sheet_distances: [1, 2], sheet_bonus_per_bit: 4 };
 
   function makeSheets(cfg) {
     const out = [];
