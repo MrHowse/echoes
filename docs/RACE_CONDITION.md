@@ -49,7 +49,24 @@ Why this shape:
 ## CPU cycle (user decision: the front card executes every player turn)
 At the end of each turn, pending instructions resolve, then if the stack holds at
 least *pipeline depth* cards, the front card executes and its lock holder captures it.
-Simulation of this against the round-based version is in progress; see below.
+
+Simulation (4 Dec 2026, Monte Carlo bots in every seat, 100 games per cell, scheduler
+turn order). "Self" = share of executions captured by the player whose turn fired
+them; a fair share is 25% at 4p and 33% at 3p. Chance alone gives a skew of ~6.
+
+| Variant | 4p skew | 4p self | 3p skew | 3p self | Ties 4p/3p |
+|---|---|---|---|---|---|
+| Round-based (current) | 6.8 | n/a | 9.8 | n/a | 15 / 15 |
+| Per turn, depth 3 | 10.5 | 29% | 2.0 | 43% | 23 / 17 |
+| Per turn, depth 5 | 7.2 | 31% | 5.7 | 39% | 23 / 16 |
+| Per turn, depth 5, front frozen | 4.5 | 24% | 3.7 | 31% | 22 / 23 |
+| Per turn, depth 7, front frozen | 2.0 | 25% | 5.7 | 28% | 28 / 8 |
+
+Reading: per-turn execution works if locks freeze on the front card. The active
+player then captures no more than a fair share, and seat skew is within chance at
+both counts. Without freezing, the active player has an edge at 3p (39-43%).
+Ties for first stay high (8-28%); the payload scoring needs to fix that.
+Recommended: per-turn CPU, front card frozen, depth 5-7 (settle with more games).
 
 ## Deliberately left out of v1
 - Operand cards (a second card sets JMP's distance). Good idea, but a third use per
