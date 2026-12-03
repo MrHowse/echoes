@@ -89,6 +89,9 @@ Reading:
 - Seat skew is within chance everywhere except depth 5 at 3p (11.3) and, borderline,
   the new default at 3p (8.3). With 100 games the 90th percentile from chance alone is
   about 9, so this needs a re-run with more games before we trust or reject it.
+  **Re-run, 1,000 games at 3p (3 Dec 2026): seats win 34 / 34 / 32%, skew 1.0, ties
+  8.6%, 1.7 programs per player, active player captures 31.6%. Seat balance is fine;
+  the earlier 8.3 was noise.**
 - Ties for first bounce between 5% and 18% with no clear pattern. At 100 games the
   noise on a tie rate is roughly +/-3-4 points, so no variant has clearly fixed ties.
 - The active player captures a fair share (25% at 4p, 30-33% at 3p).
