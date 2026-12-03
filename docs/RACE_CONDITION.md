@@ -102,6 +102,21 @@ player. Placing locks is the dominant action. Watch whether human players find t
 dull; levers if so: cheaper loading (load + 1 free lock), fewer locks per placement,
 or a smaller lock supply.
 
+## Tie-breaker (3 Dec 2026)
+Rule: after VP, most programs completed wins, then most locks left in supply; anyone
+still level shares the win. `tie_break="programs"` in the preset. Bots ignore the
+tie-breaker, so every rule is measured on the same games (Monte Carlo bots, 1,000
+games per player count).
+
+| Players | Top two level on VP | Shared win, no tie-breaker | Locks left only | Programs, then locks |
+|---|---|---|---|---|
+| 3 | 8.6% | 8.6% | 3.6% | **1.4%** |
+| 4 | 13.4% | 13.4% | 5.5% | **2.7%** |
+
+Seat win rates with the new rule: 3p 34 / 34 / 32 (skew 1.2), 4p 28 / 26 / 23 / 23
+(skew 3.2, close to the edge of chance at this sample size; seat A is not always first
+because the scheduler sets turn order by score).
+
 ## Deliberately left out of v1
 - Operand cards (a second card sets JMP's distance). Good idea, but a third use per
   card is heavy for v1. Candidate for v2.
@@ -111,4 +126,4 @@ or a smaller lock supply.
 ## Open questions
 - Pipeline depth and whether locks freeze on the front card (simulation).
 - Sheet bonus values versus banked pips (simulation once implemented).
-- Tie problem: payload bonuses should add score variance; verify.
+- Ties: settled by the tie-breaker above (shared wins 1-3%).
