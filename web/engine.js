@@ -55,14 +55,14 @@ const Echoes = (() => {
     rounds: 6, turns_per_round: 2, track_length: 2, hand_size: 5, draw_count: 2,
     hand_limit: 7, start_cubes: 5, cube_cap: 10, commit_cubes: 2, rally_cubes: 2,
     sabotage_strength: 2, auto_stake: true, echo_to_owner: false,
-    tie_rule: "owner_then_fizzle", final_cascade: true, lock_echo_slot: false,
+    tie_rule: "owner_then_fizzle", tie_break: "supply", final_cascade: true, lock_echo_slot: false,
     turn_order: "rotate", turn_pattern: "cycle", turn_structure: "fixed",
     cpu_cycle: "round", pipeline_depth: 4, payload: false, sheet_distances: [2, 3], sheet_bonus_per_bit: 3,
   };
   // Mirror echoes/config.py race_condition()
   const RACE_CONFIG = { deck: RACE_DECK, payload: true, cpu_cycle: "turn", pipeline_depth: 6,
                         lock_echo_slot: true, turn_order: "score",
-                        sheet_distances: [1, 2], sheet_bonus_per_bit: 4 };
+                        sheet_distances: [1, 2], sheet_bonus_per_bit: 4, tie_break: "programs" };
 
   function makeSheets(cfg) {
     const out = [];
@@ -117,7 +117,7 @@ const Echoes = (() => {
     const players = [];
     for (let i = 0; i < numPlayers; i++) {
       players.push({ hand: deck.slice(0, cfg.hand_size), supply: cfg.start_cubes,
-                     reserve: cfg.cube_cap - cfg.start_cubes, vp: 0 });
+                     reserve: cfg.cube_cap - cfg.start_cubes, vp: 0, programs: 0 });
       deck = deck.slice(cfg.hand_size);
     }
     const s = {
@@ -489,6 +489,7 @@ const Echoes = (() => {
       const sh = s.sheets[seat];
       if (sh && s.registers[seat] === sh.out) {
         s.players[seat].vp += sh.bonus;
+        s.players[seat].programs += 1;
         s.stats.sheets += 1;
         log(s, `  ${who} completes program ${hex(sh.inp)} -> ${hex(sh.out)}: +${sh.bonus} VP`);
         const nw = s.sheetDeck.length ? s.sheetDeck.pop() : null;
@@ -551,10 +552,21 @@ const Echoes = (() => {
     log(s, "Final: " + s.players.map((p, i) => `${seatChar(i)} ${p.vp} VP`).join(", "));
   }
 
+  /** Final ranking key: VP first, then the configured tie-breaker (mirrors rank_key). */
+  function rankKey(s, p) {
+    const rule = s.config.tie_break;
+    if (rule === "none") return [p.vp];
+    if (rule === "programs") return [p.vp, p.programs, p.supply];
+    return [p.vp, p.supply];
+  }
+  function compareRank(a, b) {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+    return 0;
+  }
   function winners(s) {
-    let best = null;
-    s.players.forEach((p) => { const k = [p.vp, p.supply]; if (!best || k[0] > best[0] || (k[0] === best[0] && k[1] > best[1])) best = k; });
-    return s.players.map((p, i) => i).filter((i) => s.players[i].vp === best[0] && s.players[i].supply === best[1]);
+    const keys = s.players.map((p) => rankKey(s, p));
+    const best = keys.reduce((m, k) => (compareRank(k, m) > 0 ? k : m));
+    return keys.map((k, i) => (compareRank(k, best) === 0 ? i : -1)).filter((i) => i >= 0);
   }
 
   // ---- bots (mirror echoes/bots.py) ----------------------------------------
@@ -673,7 +685,7 @@ const Echoes = (() => {
   return {
     DEFAULT_CONFIG, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
     bits, hex, makeRng, newGame, current, turnSeat, clone, trackCards, find, claimant, legalActions, validate,
-    step, winners, describeEffect, describeAction, cardName, seatChar, botMove, evaluate,
+    step, winners, rankKey, compareRank, describeEffect, describeAction, cardName, seatChar, botMove, evaluate,
   };
 })();
 if (typeof module !== "undefined") module.exports = Echoes;

@@ -68,8 +68,10 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     names = args.only.split(",") if args.only else list(VARIANTS) + ["even_rounds"]
     print("self% = share of echoes collected by the player whose turn triggered them")
+    print("VPtie% = top two on equal VP; shared% = games still a shared win after each tie-breaker"
+          " (none / supply / programs-then-supply)")
     print(f"bot={args.bot} games={args.games} per cell")
-    print(f"{'variant':<16}{'n':>2}  {'seat win %':<34}{'skew':>6}{'stolen%':>8}{'VP':>6}{'ties%':>7}{'self%':>7}{'secs':>6}")
+    print(f"{'variant':<16}{'n':>2}  {'seat win %':<34}{'skew':>6}{'stolen%':>8}{'VP':>6}{'VPtie%':>7}{'self%':>7}{'shared% n/s/p':>17}{'secs':>6}")
     for n in (int(x) for x in args.players.split(",")):
         for name in names:
             t0 = time.perf_counter()
@@ -83,8 +85,10 @@ def main(argv: list[str] | None = None) -> None:
             seats = " ".join(f"{w:4.0f}" for w in wins)
             if r["sheets"]:
                 seats += f"  sh/p {r['sheets'] / (g * n):.1f}"
+            sh = r["shared"]
+            shared = "/".join(f"{100 * sh[k] / g:.1f}" for k in ("none", "supply", "programs"))
             print(f"{name:<16}{n:>2}  {seats:<34}{skew:6.1f}{stolen:8.1f}{statistics.mean(r['scores']):6.1f}"
-                  f"{ties:7.1f}{selfc:7.1f}{time.perf_counter() - t0:6.0f}", flush=True)
+                  f"{ties:7.1f}{selfc:7.1f}{shared:>17}{time.perf_counter() - t0:6.0f}", flush=True)
 
 
 if __name__ == "__main__":

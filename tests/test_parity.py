@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from echoes.config import GameConfig, race_condition
-from echoes.engine import Action, step
+from echoes.engine import Action, step, winners
 from echoes.state import Sheet, new_game
 
 GAMES = json.loads((Path(__file__).parent / "fixtures" / "parity.json").read_text())
@@ -46,3 +46,5 @@ def test_js_and_python_engines_agree(game):
     assert s.game_over
     assert s.log[1:] == game["log"]
     assert [p.vp for p in s.players] == game["vps"]
+    assert [p.programs for p in s.players] == game["programs"]
+    assert winners(s) == game["winners"]

@@ -15,9 +15,10 @@ class PlayerState:
     supply: int        # cubes ready to use
     reserve: int       # cubes not yet earned (gained via card effects)
     vp: int = 0
+    programs: int = 0  # program sheets completed
 
     def clone(self) -> PlayerState:
-        return PlayerState(list(self.hand), self.supply, self.reserve, self.vp)
+        return PlayerState(list(self.hand), self.supply, self.reserve, self.vp, self.programs)
 
 
 @dataclass

@@ -19,6 +19,7 @@ from dataclasses import fields, replace
 
 from .bots import make_bot, play_game
 from .config import GameConfig, race_condition
+from .config import TIE_BREAKS
 from .engine import winners
 from .state import new_game
 
@@ -30,7 +31,8 @@ def _play_one(job: tuple) -> dict:
     state = new_game(num_players, config, seed=game_seed, keep_log=False)
     play_game(state, bots, random.Random(bot_seed))
     st = state.stats
-    return dict(lineup=lineup, winners=winners(state), vps=[p.vp for p in state.players],
+    shared = {r: len(winners(state, r)) > 1 for r in TIE_BREAKS}
+    return dict(lineup=lineup, winners=winners(state), shared=shared, vps=[p.vp for p in state.players],
                 echoes=st.echoes, stolen=st.stolen, fizzled=st.fizzled,
                 manip_fizzled=st.manip_fizzled, active_captures=st.active_captures, sheets=st.sheets,
                 actions=dict(st.actions),
@@ -61,7 +63,10 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
     actions = {"play": 0, "draw": 0, "commit": 0, "pass": 0}
     by_type: dict[str, list[int]] = {}
     sheets = 0
+    shared = {r: 0 for r in TIE_BREAKS}
     for res in results:
+        for r, v in res["shared"].items():
+            shared[r] += v
         active += res["active_captures"]
         sheets += res["sheets"]
         lineup, w = res["lineup"], res["winners"]
@@ -86,7 +91,7 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
     return dict(
         n=num_players, games=games, seat_wins=seat_wins, bot_wins=bot_wins, bot_seats=bot_seats,
         scores=scores, margins=margins, echoes=echoes, stolen=stolen, fizzled=fizzled,
-        manip_fizzled=manip_fizzled, active_captures=active, sheets=sheets, actions=actions, by_type=by_type,
+        manip_fizzled=manip_fizzled, active_captures=active, sheets=sheets, shared=shared, actions=actions, by_type=by_type,
     )
 
 

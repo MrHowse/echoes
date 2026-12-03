@@ -262,3 +262,26 @@ def test_determinize_hides_opponent_sheet_outputs_only():
     assert d.sheets[0] == s.sheets[0]
     assert d.registers == s.registers
     assert all(d.sheets[i].inp == s.sheets[i].inp for i in range(1, 4))
+
+
+def test_tie_break_rules():
+    from echoes.engine import winners
+    s = new_game(3, race_condition(), seed=1)
+    for p, (vp, prog, sup) in zip(s.players, [(10, 1, 4), (10, 2, 1), (10, 2, 1)]):
+        p.vp, p.programs, p.supply = vp, prog, sup
+    assert winners(s, "none") == [0, 1, 2]
+    assert winners(s, "supply") == [0]
+    assert winners(s, "programs") == [1, 2]
+    s.players[2].supply = 3
+    assert winners(s) == [2]          # race preset breaks ties on programs, then supply
+    s.players[0].vp = 11
+    assert winners(s, "programs") == [0]   # VP always comes first
+
+
+def test_programs_counted_on_completion():
+    import random
+    from echoes.bots import make_bot, play_game
+    for seed in range(5):
+        s = new_game(3, race_condition(), seed=seed)
+        play_game(s, [make_bot("greedy") for _ in range(3)], random.Random(seed))
+        assert sum(p.programs for p in s.players) == s.stats.sheets

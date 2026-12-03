@@ -28,7 +28,8 @@ for (const variant of VARIANTS) {
         E.step(s, a);
       }
       games.push({ n, config: variant, shuffles: rng.trace, actions, log: s.log.slice(1),
-                   vps: s.players.map((p) => p.vp) });
+                   vps: s.players.map((p) => p.vp), programs: s.players.map((p) => p.programs),
+                   winners: E.winners(s) });
     }
   }
 }

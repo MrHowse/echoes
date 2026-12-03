@@ -356,6 +356,7 @@ def _decide(state: GameState, action: Action) -> None:
         sh = state.sheets[seat]
         if sh is not None and state.registers[seat] == sh.out:
             state.players[seat].vp += sh.bonus
+            state.players[seat].programs += 1
             state.stats.sheets += 1
             _log(state, f"  {who} completes program {sh.inp:X} -> {sh.out:X}: +{sh.bonus} VP")
             new = state.sheet_deck.pop() if state.sheet_deck else None
@@ -433,8 +434,18 @@ def _finalize(state: GameState) -> None:
     _log(state, "Final: " + ", ".join(f"{chr(65 + i)} {p.vp} VP" for i, p in enumerate(state.players)))
 
 
-def winners(state: GameState) -> list[int]:
-    """Highest VP; ties broken by cubes in supply, then shared."""
-    key = [(p.vp, p.supply) for p in state.players]
+def rank_key(rule: str, vp: int, programs: int, supply: int) -> tuple[int, ...]:
+    """Final ranking key: VP first, then the configured tie-breaker."""
+    if rule == "none":
+        return (vp,)
+    if rule == "programs":
+        return (vp, programs, supply)
+    return (vp, supply)
+
+
+def winners(state: GameState, rule: str | None = None) -> list[int]:
+    """Highest rank_key; anyone still level shares the win."""
+    rule = rule or state.config.tie_break
+    key = [rank_key(rule, p.vp, p.programs, p.supply) for p in state.players]
     best = max(key)
     return [i for i, k in enumerate(key) if k == best]

@@ -8,6 +8,9 @@ from dataclasses import dataclass, field
 from .cards import DEFAULT_DECK, RACE_DECK, CardType
 
 
+TIE_BREAKS = ("none", "supply", "programs")
+
+
 @dataclass(frozen=True)
 class GameConfig:
     rounds: int = 6
@@ -24,6 +27,7 @@ class GameConfig:
     auto_stake: bool = True           # playing a card puts one of your cubes on it
     echo_to_owner: bool = False       # True = "pure A": echoes always pay the player who played the card
     tie_rule: str = "owner_then_fizzle"  # or "owner_then_seat"
+    tie_break: str = "supply"   # final ranking after VP: "supply", "programs" (then supply) or "none"
     final_cascade: bool = True        # after the last round, everything left on the track echoes
     lock_echo_slot: bool = False      # no cubes may be added to/removed from cards in the echo slot
     # --- turn-order variants (the "last word" workshop) ---
@@ -45,6 +49,8 @@ class GameConfig:
     def __post_init__(self) -> None:
         if self.tie_rule not in ("owner_then_fizzle", "owner_then_seat"):
             raise ValueError(f"unknown tie_rule {self.tie_rule!r}")
+        if self.tie_break not in TIE_BREAKS:
+            raise ValueError(f"unknown tie_break {self.tie_break!r}")
         if self.turn_order not in ("rotate", "score", "score_final"):
             raise ValueError(f"unknown turn_order {self.turn_order!r}")
         if self.turn_pattern not in ("cycle", "snake"):
@@ -62,6 +68,6 @@ def race_condition(**overrides) -> GameConfig:
     order, registers and program sheets."""
     base = dict(deck=RACE_DECK, payload=True, cpu_cycle="turn", pipeline_depth=6,
                 lock_echo_slot=True, turn_order="score",
-                sheet_distances=(1, 2), sheet_bonus_per_bit=4)
+                sheet_distances=(1, 2), sheet_bonus_per_bit=4, tie_break="programs")
     base.update(overrides)
     return GameConfig(**base)
