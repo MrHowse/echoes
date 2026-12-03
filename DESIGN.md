@@ -53,6 +53,34 @@ probably exaggerates last-word effects. Treat these as leads, not verdicts.
 6. **Ties for 1st are 14–20%.** Scores are low (~14 VP), so the tiebreak matters too much.
 7. Greedy beats random 99% of the time at 4p, so the bot is at least competent.
 
+## Last-word workshop (3 Dec 2026, Monte Carlo bots in every seat, 100 games per cell)
+"Skew" = largest gap between any seat's win % and a fair share. With 100 games,
+pure chance gives a median skew of about 6 and a 90th percentile of about 9, so
+only skews clearly above ~10 are evidence of a real seat bias.
+
+| Variant | 4p seat win % | 4p skew | 5p seat win % | 5p skew | Ties for 1st (4p/5p) |
+|---|---|---|---|---|---|
+| base (rotate, cascade) | 38 16 18 28 | 13.0 | 4 12 19 30 34 | 15.7 | 18 / 14 |
+| no_cascade | 19 21 25 35 | 9.8 | 11 14 23 30 21 | 10.2 | 17 / 23 |
+| snake | 11 39 26 23 | 14.0 | 28 14 24 26 8 | 12.2 | 13 / 23 |
+| score_order (leader first every round) | 32 19 26 23 | 6.8 | 22 21 14 18 24 | 6.0 | 15 / 21 |
+| score_final (leader first, final round) | 26 14 25 34 | 10.5 | 18 25 18 20 18 | 5.0 | 22 / 34 |
+| hold (pass and come back) | 32 16 28 24 | 9.5 | 8 12 18 34 28 | 14.5 | 18 / 14 |
+| hold + score order | 32 22 25 20 | 7.3 | 16 16 21 30 18 | 9.5 | 24 / 22 |
+| score order + no cascade | 29 26 22 23 | 3.8 | 22 18 19 21 19 | 2.5 | 27 / 35 |
+| even rounds | 16 37 35 12 | 12.5 | 16 13 26 41 4 | 20.8 | 15 / 19 |
+
+Readings:
+- The bias is real (base is outside chance at both counts) and it is about who acts
+  last at the end, not about uneven rotation: even rounds made it *worse*.
+- Score order (trailing player acts last) is the only change that works on its own.
+  With no cascade as well, it is the fairest result, but this sample cannot reliably
+  separate it from score order alone.
+- Removing the cascade drops VP (~15 to ~12) and raises ties for 1st to 27-35%.
+  The tie problem is now the main cost.
+- Hold is under-tested: bots pass only ~2% of the time. Human playtest needed.
+- Snake and even rounds just move the advantage to another seat.
+
 ## Open questions
 - How to fix last-word: rounds a multiple of player count? Final-round order
   by reverse score? Hidden or simultaneous commits (conflicts with "everything visible")?
