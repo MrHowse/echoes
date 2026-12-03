@@ -14,3 +14,15 @@ python -m pytest -q
 
 Layout: `echoes/cards.py` (card data), `config.py` (rule switches), `state.py`,
 `engine.py` (rules), `bots.py`, `sim.py`, `play.py`, `tests/`.
+
+## Browser version
+
+`web/engine.js` is a JavaScript port of the engine and bots; `web/app.html` is the
+board. `python web/build.py` inlines them into `web/dist/contested-echoes.html`
+(open it in any browser). After any rule change, update both engines and re-record
+the parity fixtures: `node web/parity.js > tests/fixtures/parity.json`, then pytest.
+
+## Workshop
+
+`python -m echoes.workshop --games 100 --players 4,5 --bot mcfast` compares the
+turn-order variants in one table (see the docstring for how to read seat skew).

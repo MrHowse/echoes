@@ -1,0 +1,534 @@
+<title>Contested Echoes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a game prototype on the table, clear before clever
+   IDEA a felt games table with a card track running toward the echo end
+   PICTURE the Echo Track itself, cards carrying their cube stacks and who would collect them
+   COLOUR felt green ground, warm card stock, five player colours, cyan for the echo slot
+   TYPE Rubik 800 display + Rubik text
+   LAYOUT laptop: title bar, players strip, track full width, hand + actions, then log; phone: same order stacked */
+:root{color-scheme:dark;--felt:#0f3d2e;--felt2:#0b3125;--well:#0a2b21;--edge:#2a6b54;--ink:#eef5f0;--mute:#a9c4b8;--card:#f7f3ea;--cink:#1d2420;--cmute:#5d6a63;--echo:#3fd6d8;--A:#e5484d;--B:#3e7bfa;--C:#f2c94c;--D:#9b6bff;--E:#f4f4f4}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--felt);background-image:radial-gradient(ellipse at 50% 0%,#14513c 0,var(--felt) 55%,var(--felt2) 100%);color:var(--ink);font:16px/1.45 Rubik,system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-block:18px 10px}
+h1{font-weight:800;font-size:clamp(26px,4vw,38px);line-height:1.05;letter-spacing:-.02em;margin:0}
+.sub{color:var(--mute);font-size:14px;margin-top:2px}
+.hgrow{flex:1 1 auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;color:var(--mute)}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 8px;border-radius:14px;background:var(--well);border:1px solid var(--edge);color:var(--ink);font-weight:700}
+.chip.now{background:var(--ink);color:var(--cink)}
+.chip.done{opacity:.45}
+button{font:inherit;cursor:pointer}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--edge);background:var(--well);color:var(--ink);font-weight:600}
+.btn:hover{border-color:var(--ink)}
+.btn:focus-visible,.tcard:focus-visible,.hcard:focus-visible{outline:3px solid var(--echo);outline-offset:2px}
+.btn.primary{background:var(--echo);color:#05282a;border-color:var(--echo)}
+.btn:disabled{opacity:.4;cursor:default}
+select,input{font:16px Rubik,system-ui,sans-serif;background:var(--well);color:var(--ink);border:1px solid var(--edge);border-radius:8px;min-height:40px;padding:0 8px}
+.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-block:8px 14px}
+.pl{background:var(--well);border:1px solid var(--edge);border-left:6px solid var(--pc);border-radius:12px;padding:10px 12px}
+.pl.turn{box-shadow:0 0 0 2px var(--pc)}
+.pl .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.pl .nm{font-weight:700}
+.pl .who{font-size:13px;color:var(--mute)}
+.pl .vp{font-size:28px;font-weight:800;line-height:1}
+.pl .vp small{font-size:13px;font-weight:500;color:var(--mute)}
+.pl .row{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--mute);margin-top:6px}
+.cubes{display:inline-flex;flex-wrap:wrap;gap:2px;vertical-align:middle}
+.cube{width:10px;height:10px;border-radius:2px;background:var(--pc);box-shadow:inset 0 -2px 0 rgba(0,0,0,.25)}
+.claimtag{color:var(--ink)}
+.board{background:var(--felt2);border:1px solid var(--edge);border-radius:18px;padding:12px;box-shadow:inset 0 2px 18px rgba(0,0,0,.35)}
+.lanes{display:grid;gap:10px}
+.lane{background:var(--well);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:180px;border:1px dashed var(--edge)}
+.lane.echo{border:2px solid var(--echo);box-shadow:0 0 22px rgba(63,214,216,.25)}
+.lh{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-weight:700;font-size:15px}
+.lh span{font-weight:400;font-size:13px;color:var(--mute)}
+.lane.echo .lh{color:var(--echo)}
+.empty{color:var(--mute);font-size:13px;text-align:center;padding:18px 4px}
+.flow{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:8px;gap:8px}
+.tcard{all:unset;cursor:default;display:block;background:var(--card);color:var(--cink);border-radius:10px;border-top:7px solid var(--own);padding:7px 8px;font-size:13px;line-height:1.3;position:relative}
+.tcard.pick{cursor:pointer;outline:2px dashed #ffffff88;outline-offset:2px}
+.tcard.picked{outline:3px solid var(--echo);outline-offset:2px}
+.tcard.fresh{animation:pop .7s ease-out}
+@keyframes pop{0%{transform:scale(.85);box-shadow:0 0 0 6px var(--echo)}100%{transform:none;box-shadow:none}}
+@media (prefers-reduced-motion:reduce){.tcard.fresh{animation:none}}
+.tc-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-weight:700;font-size:14px}
+.tc-own{font-size:12px;color:var(--cmute);font-weight:500;white-space:nowrap}
+.tc-echo{font-weight:700;color:#0d6f71;white-space:nowrap}
+.tc-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;margin-top:4px}
+.tc-cubes{display:flex;flex-wrap:wrap;gap:6px;min-height:12px}
+.stack{display:inline-flex;align-items:center;gap:2px;font-weight:700;font-size:12px}
+.stack .cube{box-shadow:inset 0 -2px 0 rgba(0,0,0,.3),0 0 0 1px rgba(0,0,0,.25)}
+.tc-claim{padding:2px 6px;border-radius:6px;background:color-mix(in srgb,var(--cl) 22%,white);font-weight:700;font-size:12px;display:inline-block}
+.tc-claim.steal{background:var(--cl);color:#111}
+.tc-claim.fz{background:#ddd;color:#444}
+.tc-pend{margin-top:4px;font-size:12px;color:#7a2a8a;font-weight:600}
+.tc-plus{position:absolute;top:-10px;right:-6px;background:var(--echo);color:#05282a;border-radius:10px;padding:0 7px;font-weight:800;font-size:13px}
+.play{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;margin-block:14px}
+.panel{background:var(--well);border:1px solid var(--edge);border-radius:14px;padding:12px}
+.panel h2{font-size:17px;margin:0 0 8px}
+.prompt{font-size:16px;margin-bottom:10px;min-height:24px}
+.prompt b{color:var(--echo)}
+.err{color:#ffb4a8;font-size:14px;min-height:20px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+.hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:6px}
+.hcard{all:unset;cursor:pointer;background:var(--card);color:var(--cink);border-radius:12px;padding:10px;min-height:120px;display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.3;box-shadow:0 3px 0 rgba(0,0,0,.25)}
+.hcard:hover{transform:translateY(-2px)}
+.hcard.sel{outline:3px solid var(--echo);outline-offset:2px}
+.hcard.off{opacity:.55;cursor:default}
+.hcard .n{font-weight:800;font-size:16px}
+.hcard .k{color:var(--cmute)}
+.hcard .lbl{font-weight:700;font-size:11px;color:var(--cmute)}
+.hcard .now{border-top:1px solid #ddd6c8;padding-top:4px}
+.hcard .ech{margin-top:auto;background:#e6f7f7;border-radius:6px;padding:4px 6px;font-weight:700}
+.recent{font-size:14px;max-height:220px;overflow:auto}
+.recent div{padding:2px 0;border-bottom:1px solid #ffffff12}
+.recent .ech{color:var(--echo);font-weight:600}
+.log{font:13px/1.45 ui-monospace,Menlo,monospace;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--mute)}
+.log .rd{color:var(--ink);font-weight:700}
+.below{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:28px}
+details summary{cursor:pointer;font-weight:700;min-height:32px}
+.ref{width:100%;border-collapse:collapse;font-size:13px}
+.ref td,.ref th{text-align:left;padding:4px 6px;border-bottom:1px solid #ffffff18;vertical-align:top}
+.scroll{overflow-x:auto}
+.overlay{position:fixed;inset:0;background:rgba(3,20,14,.78);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.dialog{background:var(--felt2);border:1px solid var(--edge);border-radius:16px;padding:18px;width:min(640px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.dialog h2{margin:0 0 10px;font-size:22px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 16px}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+.form label.ck{flex-direction:row;align-items:center;gap:8px;color:var(--ink)}
+.form label.ck input{min-height:0;width:20px;height:20px}
+.seatrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:12px}
+.seatrow label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:700}
+.rank{display:grid;gap:6px;margin:10px 0}
+.rank div{display:flex;justify-content:space-between;padding:8px 12px;border-radius:10px;background:var(--well);border-left:6px solid var(--pc);font-weight:700}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:760px){.play,.below{grid-template-columns:minmax(0,1fr)}.lane{min-height:120px}.tcard{padding:6px}.hand{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
+@media(max-width:460px){.players{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.pl{padding:8px}.pl .vp{font-size:24px}.pl .who{font-size:12px}.tc-echo{white-space:normal}.lanes{gap:6px}.board{padding:8px}.lane{padding:5px}.lh{flex-direction:column;font-size:13px}.tc-top{font-size:13px;flex-direction:column;gap:0}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Contested Echoes</h1>
+      <div class="sub">Prototype v0 with placeholder cards. Rules engine shared with the Python simulator.</div>
+    </div>
+    <div class="hgrow"></div>
+    <div class="chips" id="roundInfo"></div>
+    <div class="acts">
+      <label class="note" for="speed">Bots</label>
+      <select id="speed" aria-label="Bot speed">
+        <option value="250">Fast</option><option value="800" selected>Normal</option>
+        <option value="1600">Slow</option><option value="step">Step by step</option>
+      </select>
+      <button class="btn" id="nextBot" hidden>Next bot move</button>
+      <button class="btn" id="newBtn">New game</button>
+    </div>
+  </header>
+
+  <section class="players" id="players" aria-label="Players"></section>
+
+  <section class="board" aria-label="Echo Track">
+    <div class="lanes" id="lanes"></div>
+    <div class="flow"><span>Cards played this round land in Incoming</span><span>The track shifts right at the end of each round</span></div>
+  </section>
+
+  <section class="play">
+    <div class="panel">
+      <div class="prompt" id="prompt"></div>
+      <div class="err" id="err" role="status"></div>
+      <div class="acts" id="acts"></div>
+      <div class="hand" id="hand"></div>
+    </div>
+    <div class="panel">
+      <h2>What just happened</h2>
+      <div class="recent" id="recent"></div>
+    </div>
+  </section>
+
+  <section class="below">
+    <div class="panel">
+      <details open><summary>How a round works</summary>
+        <ol style="margin:6px 0;padding-left:20px;font-size:15px">
+          <li>Take turns around the table. On your turn do one thing: <b>play a card</b> (its NOW effect happens, then it goes to Incoming with one of your cubes on it), <b>draw 2</b>, or <b>commit</b> up to 2 cubes onto any cards on the track.</li>
+          <li>Delay, Rush, Swap and Sabotage name their targets when played but act at <b>round end</b>, in the order played.</li>
+          <li>At round end, cards in the last slot <b>echo</b>: the ECHO effect goes to whoever has the most cubes on the card. Tied without the owner? It fizzles. Cubes then go home.</li>
+          <li>The track shifts one slot. After the last round, everything left on the track echoes in turn (if the final cascade is on).</li>
+        </ol>
+      </details>
+      <details><summary>Card reference</summary><div class="scroll"><table class="ref" id="ref"></table></div></details>
+    </div>
+    <div class="panel"><h2>Game log</h2><div class="log" id="log"></div></div>
+  </section>
+</div>
+
+<div class="overlay" id="setup" hidden>
+  <form class="dialog" id="setupForm">
+    <h2>New game</h2>
+    <div class="seatrow" id="seats"></div>
+    <div class="form">
+      <label>Turn order<select id="turn_order"><option value="rotate">Rotate start player</option><option value="score">Leader goes first, every round</option><option value="score_final">Leader goes first, final round only</option></select></label>
+      <label>Turn pattern<select id="turn_pattern"><option value="cycle">Cycle (A B C D A B C D)</option><option value="snake">Snake (A B C D D C B A)</option></select></label>
+      <label>Round structure<select id="turn_structure"><option value="fixed">Fixed turns</option><option value="hold">Hold: pass and come back</option></select></label>
+      <label>Ties without the owner<select id="tie_rule"><option value="owner_then_fizzle">Echo fizzles</option><option value="owner_then_seat">Next seat after owner</option></select></label>
+      <label>Rounds<input id="rounds" type="number" min="2" max="12" value="6"></label>
+      <label>Track slots<select id="track_length"><option value="2">2</option><option value="3">3</option></select></label>
+      <label class="ck"><input id="final_cascade" type="checkbox" checked>Final cascade</label>
+      <label class="ck"><input id="echo_to_owner" type="checkbox">Echoes always pay the owner</label>
+      <label class="ck"><input id="lock_echo_slot" type="checkbox">Lock cubes in the echo slot</label>
+      <label>Seed<input id="seed" type="number" min="1"></label>
+    </div>
+    <p class="note">Greedy bots look one move ahead. Monte Carlo bots imagine the next round many times and are much stronger, but take a second or two per move.</p>
+    <div class="err" id="setupErr"></div>
+    <div class="acts"><button class="btn primary" type="submit">Start</button><button class="btn" type="button" id="setupCancel">Cancel</button></div>
+  </form>
+</div>
+
+<div class="overlay" id="handoff" hidden>
+  <div class="dialog" style="text-align:center">
+    <h2 id="handoffTitle"></h2>
+    <p class="note">Hands are hidden while the device changes hands.</p>
+    <button class="btn primary" id="handoffGo"></button>
+  </div>
+</div>
+
+<div class="overlay" id="endDlg" hidden>
+  <div class="dialog">
+    <h2 id="endTitle"></h2>
+    <div class="rank" id="endRank"></div>
+    <p class="note" id="endStats"></p>
+    <div class="acts"><button class="btn primary" id="againBtn">Play again</button><button class="btn" id="endSetup">Change setup</button><button class="btn" id="endClose">See the board</button></div>
+  </div>
+</div>
+
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+{
+const X = Echoes;
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const COLORS = ["var(--A)", "var(--B)", "var(--C)", "var(--D)", "var(--E)"];
+const BOTNAME = { human: "Human", greedy: "Greedy bot", mc: "Monte Carlo bot", random: "Random bot" };
+const SEAT_OPTS = [["human", "Human"], ["greedy", "Greedy bot"], ["mc", "Monte Carlo bot"], ["random", "Random bot"], ["", "Empty"]];
+
+let setup = { seats: ["greedy", "greedy", "human", "greedy"], config: {}, seed: 7 };
+let history = [];
+let G = null, botRng = null, timer = null;
+let ui = { card: null, mode: null, targets: [], err: "" };
+let recent = [], fresh = new Set(), viewer = null, shownHuman = null, thinking = null;
+
+const humans = () => setup.seats.map((k, i) => (k === "human" ? i : -1)).filter((i) => i >= 0);
+const isHuman = (i) => setup.seats[i] === "human";
+
+function start(saved) {
+  if (saved && saved.setup) { setup = saved.setup; history = []; boot(saved.history || []); }
+  else boot([]);
+}
+
+function boot(replay) {
+  clearTimeout(timer);
+  G = X.newGame(setup.seats.length, setup.config, setup.seed);
+  botRng = X.makeRng(setup.seed * 7919 + 1);
+  history = [];
+  for (const a of replay) { X.step(G, a); history.push(a); }
+  recent = []; fresh = new Set(); ui = { card: null, mode: null, targets: [], err: "" };
+  const hs = humans();
+  viewer = hs.length ? hs[0] : null;
+  shownHuman = hs.length === 1 ? hs[0] : null;
+  render(); schedule();
+}
+
+function apply(a) {
+  const seat = X.current(G);
+  X.step(G, a);
+  history.push(a);
+  if (a.kind === "play") fresh = new Set([a.card]); else fresh = new Set(a.targets || []);
+  for (const line of G.lastEvents) recent.push({ seat, line });
+  if (recent.length > 60) recent = recent.slice(-60);
+  ui = { card: null, mode: null, targets: [], err: "" };
+  render(); schedule();
+}
+
+function schedule() {
+  clearTimeout(timer);
+  $("nextBot").hidden = true;
+  if (G.gameOver) { showEnd(); return; }
+  const cur = X.current(G);
+  if (isHuman(cur)) {
+    if (humans().length > 1 && shownHuman !== cur) { showHandoff(cur); return; }
+    viewer = cur; recentMark = true; render(); return;
+  }
+  const sp = $("speed").value;
+  if (sp === "step") { $("nextBot").hidden = false; return; }
+  timer = setTimeout(botTurn, +sp);
+}
+let recentMark = false;
+
+function botTurn() {
+  const cur = X.current(G);
+  thinking = cur; render();
+  setTimeout(() => {
+    const a = X.botMove(G, setup.seats[cur], botRng);
+    thinking = null;
+    apply(a);
+  }, 30);
+}
+
+// ---------- rendering ----------
+function render() {
+  renderHeader(); renderPlayers(); renderLanes(); renderAction(); renderRecent(); renderLog();
+  window.claude?.hot?.snapshot?.(() => ({ setup, history }));
+}
+
+function renderHeader() {
+  const c = G.config;
+  const cur = G.gameOver ? -1 : X.current(G);
+  const done = new Set();
+  if (c.turn_structure === "fixed") {
+    // a seat is done once it has taken all its turns this round
+    G.order.forEach((s, k) => { const n = G.players.length; const taken = Math.floor((G.turnInRound - k + n - 1) / n); if (taken >= c.turns_per_round) done.add(s); });
+  } else G.players.forEach((_, i) => { if (G.tokens[i] === 0) done.add(i); });
+  $("roundInfo").innerHTML = G.gameOver ? `<span>Game over</span>` :
+    `<span>Round ${G.round} of ${c.rounds}</span><span>Order</span>` +
+    G.order.map((s) => `<span class="chip${s === cur ? " now" : ""}${done.has(s) && s !== cur ? " done" : ""}" style="border-color:${COLORS[s]}">${X.seatChar(s)}</span>`).join("");
+}
+
+function claimsWorth(i) {
+  let v = 0;
+  for (const tc of X.trackCards(G)) if (X.claimant(tc, G) === i) v += G.table[tc.card].echo.vp;
+  return v;
+}
+
+function renderPlayers() {
+  const cur = G.gameOver ? -1 : X.current(G);
+  $("players").innerHTML = G.players.map((p, i) => {
+    const kind = setup.seats[i];
+    const me = viewer === i && humans().length === 1 ? " (you)" : "";
+    const status = thinking === i ? "thinking..." : (cur === i ? "to play" : "");
+    const tokens = G.config.turn_structure === "hold" ? `<span>actions left ${G.tokens[i]}${G.passed[i] ? ", passed" : ""}</span>` : "";
+    return `<div class="pl${cur === i ? " turn" : ""}" style="--pc:${COLORS[i]}">
+      <div class="top"><span class="nm">${X.seatChar(i)}${me}</span><span class="who">${esc(BOTNAME[kind])}${status ? " · " + status : ""}</span></div>
+      <div class="top" style="margin-top:6px"><span class="vp">${p.vp} <small>VP</small></span><span class="claimtag" title="Echo VP this player would collect if the track resolved now">+${claimsWorth(i)} <small style="color:var(--mute)">on track</small></span></div>
+      <div class="row"><span class="cubes" title="cubes in supply">${'<i class="cube"></i>'.repeat(p.supply)}</span><span>${p.supply} cube${p.supply === 1 ? "" : "s"} ready, ${p.reserve} to earn</span><span>${p.hand.length} card${p.hand.length === 1 ? "" : "s"}</span>${tokens}</div>
+    </div>`;
+  }).join("");
+}
+
+function laneHead(si, L) {
+  if (si === 0) return `Incoming <span>enters slot 1 at round end</span>`;
+  if (si === L) return `Slot ${si} <span>echoes at round end</span>`;
+  return `Slot ${si} <span>${L - si} round${L - si > 1 ? "s" : ""} to go</span>`;
+}
+
+function trackCardHtml(tc, si) {
+  const ct = G.table[tc.card];
+  const who = X.claimant(tc, G);
+  const pend = G.pending.filter((p) => p.targets.includes(tc.card)).map((p) => `${G.table[p.card].name} by ${X.seatChar(p.seat)}`);
+  const ownPend = G.pending.find((p) => p.card === tc.card);
+  const stacks = tc.cubes.map((n, i) => n ? `<span class="stack" style="--pc:${COLORS[i]}">${'<i class="cube"></i>'.repeat(Math.min(n, 6))}${n > 1 ? n : ""}</span>` : "").join("");
+  const claim = who === null ? `<span class="tc-claim fz">tied: fizzles</span>` :
+    `<span class="tc-claim${who !== tc.owner ? " steal" : ""}" style="--cl:${COLORS[who]}">echo to ${X.seatChar(who)}${who !== tc.owner ? " (steal)" : ""}</span>`;
+  const pickable = ui.mode && ui.mode !== "self" && pickableCard(tc.card, si);
+  const nPicked = ui.targets.filter((t) => t === tc.card).length;
+  return `<button class="tcard${pickable ? " pick" : ""}${nPicked ? " picked" : ""}${fresh.has(tc.card) ? " fresh" : ""}" style="--own:${COLORS[tc.owner]}" data-card="${tc.card}" ${pickable ? "" : 'tabindex="-1"'} aria-label="${esc(ct.name)} owned by ${X.seatChar(tc.owner)}">
+    ${nPicked ? `<span class="tc-plus">${ui.mode === "commit" || ui.mode === "rally" ? "+" + nPicked : "target"}</span>` : ""}
+    <div class="tc-top"><span>${esc(ct.name)} <span class="tc-own">by ${X.seatChar(tc.owner)}</span></span><span class="tc-echo">${esc(X.describeEffect(ct.echo))}</span></div>
+    <div class="tc-row"><span class="tc-cubes">${stacks || '<span style="color:var(--cmute)">no cubes</span>'}</span>${claim}</div>
+    ${pend.map((t) => `<div class="tc-pend">Targeted: ${esc(t)}</div>`).join("")}
+    ${ownPend ? `<div class="tc-pend">Will act at round end</div>` : ""}
+  </button>`;
+}
+
+function renderLanes() {
+  const L = G.config.track_length;
+  $("lanes").style.gridTemplateColumns = `repeat(${L + 1}, minmax(0,1fr))`;
+  $("lanes").innerHTML = G.slots.map((slot, si) =>
+    `<div class="lane${si === L ? " echo" : ""}"><div class="lh">${laneHead(si, L)}</div>
+      ${slot.length ? slot.map((tc) => trackCardHtml(tc, si)).join("") : `<div class="empty">empty</div>`}</div>`).join("");
+}
+
+function pickableCard(card, si) {
+  const c = G.config;
+  const locked = c.lock_echo_slot && si === c.track_length;
+  if (ui.mode === "commit" || ui.mode === "rally") return !locked;
+  if (ui.mode === "target") return !(G.table[ui.card].kind === "sabotage" && locked);
+  return false;
+}
+
+function maxPicks() {
+  const me = G.players[viewer];
+  if (ui.mode === "commit") return Math.min(G.config.commit_cubes, me.supply);
+  if (ui.mode === "rally") return Math.max(0, Math.min(G.config.rally_cubes, me.supply - (G.config.auto_stake && me.supply > 0 ? 1 : 0)));
+  if (ui.mode === "target") return X.TARGETS_NEEDED[G.table[ui.card].kind];
+  return 0;
+}
+
+function renderAction() {
+  const cur = G.gameOver ? -1 : X.current(G);
+  const myTurn = !G.gameOver && isHuman(cur) && viewer === cur;
+  const me = viewer !== null ? G.players[viewer] : null;
+  let prompt = "", acts = "";
+  if (G.gameOver) prompt = "The game is over.";
+  else if (!myTurn) prompt = thinking !== null ? `<b>${X.seatChar(thinking)}</b> is thinking...` : `Waiting for <b>${X.seatChar(cur)}</b>.`;
+  else if (!ui.mode && ui.card === null) {
+    prompt = `Your turn, <b>${X.seatChar(cur)}</b>. Pick a card to play, or draw, or commit cubes.`;
+    const legal = X.legalActions(G);
+    acts = `<button class="btn" data-act="draw" ${legal.some((a) => a.kind === "draw") ? "" : "disabled"}>Draw ${G.config.draw_count}</button>
+      <button class="btn" data-act="commit" ${legal.some((a) => a.kind === "commit") ? "" : "disabled"}>Commit cubes</button>
+      ${legal.some((a) => a.kind === "pass") ? `<button class="btn" data-act="pass">Pass</button>` : ""}`;
+  } else {
+    const n = ui.targets.length, max = maxPicks();
+    const ct = ui.card !== null ? G.table[ui.card] : null;
+    if (ui.mode === "commit") prompt = `Tap up to ${max} card${max > 1 ? "s" : ""} on the track to put cubes on (tap twice to stack). <b>${n}/${max}</b>`;
+    else if (ui.mode === "rally") prompt = `Rally: tap up to ${max} track card${max !== 1 ? "s" : ""} for extra cubes, or put them on the Rally itself. <b>${n}/${max}</b>`;
+    else if (ui.mode === "target") prompt = `${esc(ct.name)}: tap ${max} card${max > 1 ? "s" : ""} on the track. It acts at round end. <b>${n}/${max}</b>`;
+    else prompt = `Play <b>${esc(ct.name)}</b>? NOW: ${esc((X.KIND_TEXT[ct.kind] ? X.KIND_TEXT[ct.kind] + "; " : "") + X.describeEffect(ct.now))}. It goes to Incoming${me.supply ? " with one of your cubes" : ""}.`;
+    acts = `<button class="btn primary" data-act="confirm">${ui.mode === "commit" ? "Place cubes" : "Play card"}</button>
+      ${ui.mode === "rally" && n < max ? `<button class="btn" data-act="self">Cube on the Rally itself</button>` : ""}
+      ${n ? `<button class="btn" data-act="clear">Clear picks</button>` : ""}
+      <button class="btn" data-act="cancel">Cancel</button>`;
+  }
+  $("prompt").innerHTML = prompt;
+  $("acts").innerHTML = acts;
+  $("err").textContent = ui.err;
+  const showHand = me && (myTurn || humans().length === 1);
+  $("hand").innerHTML = !showHand ? (viewer === null ? `<p class="note">All seats are bots. Watch, or start a new game with a human seat.</p>` : "") :
+    me.hand.map((c) => {
+      const ct = G.table[c];
+      return `<button class="hcard${ui.card === c ? " sel" : ""}${myTurn ? "" : " off"}" data-hand="${c}" ${myTurn ? "" : 'tabindex="-1"'}>
+        <span class="n">${esc(ct.name)}</span>
+        ${X.KIND_TEXT[ct.kind] ? `<span class="k">${esc(X.KIND_TEXT[ct.kind])}</span>` : ""}
+        <span class="now"><span class="lbl">NOW</span> ${esc(X.describeEffect(ct.now))}</span>
+        <span class="ech"><span class="lbl">ECHO</span> ${esc(X.describeEffect(ct.echo))}</span>
+      </button>`;
+    }).join("");
+}
+
+function renderRecent() {
+  const items = recent.slice(-24).reverse();
+  $("recent").innerHTML = items.length ? items.map((r) => {
+    const echo = /ECHO|fizzles|swapped|removed|slot \d -> /.test(r.line);
+    return `<div class="${echo ? "ech" : ""}">${esc(r.line.trim())}</div>`;
+  }).join("") : `<p class="note">Moves and round-end results appear here, newest first.</p>`;
+}
+
+function renderLog() {
+  const el = $("log");
+  el.innerHTML = G.log.map((l) => `<div class="${l.startsWith("--") ? "rd" : ""}">${esc(l)}</div>`).join("");
+  el.scrollTop = el.scrollHeight;
+}
+
+function renderRef() {
+  $("ref").innerHTML = `<tr><th>Card</th><th>Copies</th><th>NOW</th><th>ECHO</th></tr>` + X.DEFAULT_DECK.map((ct) =>
+    `<tr><td><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc((X.KIND_TEXT[ct.kind] ? X.KIND_TEXT[ct.kind] + "; " : "") + X.describeEffect(ct.now))}</td><td>${esc(X.describeEffect(ct.echo))}</td></tr>`).join("");
+}
+
+// ---------- input ----------
+function submit(want) {
+  const r = X.validate(G, want);
+  if (typeof r === "string") { ui.err = r; render(); return; }
+  apply(r);
+}
+
+document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("[data-act],[data-hand],[data-card]");
+  if (!t || !G || G.gameOver) return;
+  const cur = X.current(G);
+  if (!isHuman(cur) || viewer !== cur) return;
+  ui.err = "";
+  if (t.dataset.hand !== undefined) {
+    const c = +t.dataset.hand;
+    const ct = G.table[c];
+    ui = { card: c, targets: [], err: "", mode: ct.kind === "rally" ? "rally" : X.MANIPULATIONS.includes(ct.kind) ? "target" : null };
+  } else if (t.dataset.card !== undefined) {
+    if (!ui.mode) return;
+    const c = +t.dataset.card;
+    const loc = X.find(G, c);
+    if (!loc || !pickableCard(c, loc[0])) return;
+    if (ui.mode === "target") {
+      if (ui.targets.includes(c)) ui.targets = ui.targets.filter((x) => x !== c);
+      else if (ui.targets.length < maxPicks()) ui.targets.push(c);
+    } else if (ui.targets.length < maxPicks()) ui.targets.push(c);
+  } else {
+    const act = t.dataset.act;
+    if (act === "draw") return submit({ kind: "draw", targets: [] });
+    if (act === "pass") return submit({ kind: "pass", targets: [] });
+    if (act === "commit") ui = { card: null, mode: "commit", targets: [], err: "" };
+    if (act === "cancel") ui = { card: null, mode: null, targets: [], err: "" };
+    if (act === "clear") ui.targets = [];
+    if (act === "self" && ui.targets.length < maxPicks()) ui.targets.push(ui.card);
+    if (act === "confirm") {
+      if (ui.mode === "commit") {
+        if (!ui.targets.length) { ui.err = "Tap at least one card on the track."; render(); return; }
+        return submit({ kind: "commit", targets: ui.targets.slice() });
+      }
+      if (ui.mode === "target" && ui.targets.length < maxPicks()) { ui.err = `Pick ${maxPicks()} target${maxPicks() > 1 ? "s" : ""} first.`; render(); return; }
+      return submit({ kind: "play", card: ui.card, targets: ui.targets.slice() });
+    }
+  }
+  render();
+});
+
+$("speed").addEventListener("change", () => { if (G && !G.gameOver && !isHuman(X.current(G))) schedule(); });
+$("nextBot").addEventListener("click", () => { $("nextBot").hidden = true; botTurn(); });
+
+// ---------- dialogs ----------
+function showHandoff(seat) {
+  $("handoffTitle").textContent = `Player ${X.seatChar(seat)}'s turn`;
+  $("handoffGo").textContent = `I'm player ${X.seatChar(seat)}, show my hand`;
+  viewer = null; render();
+  $("handoff").hidden = false;
+  $("handoffGo").onclick = () => { $("handoff").hidden = true; shownHuman = seat; viewer = seat; render(); };
+}
+
+function showEnd() {
+  const w = X.winners(G);
+  const order = G.players.map((p, i) => i).sort((a, b) => G.players[b].vp - G.players[a].vp || G.players[b].supply - G.players[a].supply);
+  $("endTitle").textContent = w.length > 1 ? `Shared win: ${w.map(X.seatChar).join(" and ")}` : `${X.seatChar(w[0])} wins`;
+  $("endRank").innerHTML = order.map((i) => `<div style="--pc:${COLORS[i]}"><span>${X.seatChar(i)} · ${esc(BOTNAME[setup.seats[i]])}</span><span>${G.players[i].vp} VP</span></div>`).join("");
+  const st = G.stats;
+  $("endStats").textContent = `${st.echoes} echoes resolved, ${st.stolen} stolen, ${st.fizzled} fizzled. Seed ${setup.seed}.`;
+  $("endDlg").hidden = false;
+}
+$("endClose").onclick = () => { $("endDlg").hidden = true; };
+$("againBtn").onclick = () => { $("endDlg").hidden = true; setup.seed = 1 + Math.floor(Math.random() * 99999); boot([]); };
+$("endSetup").onclick = () => { $("endDlg").hidden = true; openSetup(); };
+
+function openSetup() {
+  $("seats").innerHTML = [0, 1, 2, 3, 4].map((i) => `<label style="color:${COLORS[i]}">Seat ${X.seatChar(i)}
+    <select id="seat${i}">${SEAT_OPTS.map(([v, l]) => `<option value="${v}"${(setup.seats[i] || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>`).join("");
+  const c = { ...X.DEFAULT_CONFIG, ...setup.config };
+  for (const k of ["turn_order", "turn_pattern", "turn_structure", "tie_rule", "rounds", "track_length"]) $(k).value = c[k];
+  for (const k of ["final_cascade", "echo_to_owner", "lock_echo_slot"]) $(k).checked = c[k];
+  $("seed").value = 1 + Math.floor(Math.random() * 99999);
+  $("setupErr").textContent = "";
+  $("setup").hidden = false;
+}
+$("newBtn").onclick = openSetup;
+$("setupCancel").onclick = () => { $("setup").hidden = true; };
+$("setupForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const seats = [0, 1, 2, 3, 4].map((i) => $("seat" + i).value).filter(Boolean);
+  if (seats.length < 2) { $("setupErr").textContent = "Choose at least 2 seats."; return; }
+  const config = {};
+  for (const k of ["turn_order", "turn_pattern", "turn_structure", "tie_rule"]) config[k] = $(k).value;
+  config.rounds = Math.max(2, Math.min(12, +$("rounds").value || 6));
+  config.track_length = +$("track_length").value;
+  for (const k of ["final_cascade", "echo_to_owner", "lock_echo_slot"]) config[k] = $(k).checked;
+  setup = { seats, config, seed: Math.max(1, +$("seed").value || 1) };
+  $("setup").hidden = true;
+  boot([]);
+});
+
+renderRef();
+const hot = window.claude?.hot;
+if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
+}
+</script>
