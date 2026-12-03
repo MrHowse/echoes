@@ -1,19 +1,21 @@
-<title>Contested Echoes</title>
+<meta charset="utf-8">
+<title>Race Condition</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE occasion: a game prototype on the table, clear before clever
-   IDEA a felt games table with a card track running toward the echo end
-   PICTURE the Echo Track itself, cards carrying their cube stacks and who would collect them
-   COLOUR felt green ground, warm card stock, five player colours, cyan for the echo slot
-   TYPE Rubik 800 display + Rubik text
-   LAYOUT laptop: title bar, players strip, track full width, hand + actions, then log; phone: same order stacked */
-:root{color-scheme:dark;--felt:#0f3d2e;--felt2:#0b3125;--well:#0a2b21;--edge:#2a6b54;--ink:#eef5f0;--mute:#a9c4b8;--card:#f7f3ea;--cink:#1d2420;--cmute:#5d6a63;--echo:#3fd6d8;--A:#e5484d;--B:#3e7bfa;--C:#f2c94c;--D:#9b6bff;--E:#f4f4f4}
+   IDEA a circuit board: the program stack runs into a CPU chip; viruses hold locks on memory cards
+   PICTURE the program stack itself, cards carrying lock stacks, data pips and who would capture them
+   COLOUR solder-mask green ground, copper edges, warm card stock, five virus colours, cyan LEDs for set bits
+   TYPE Rubik 800 display + Rubik text, IBM Plex Mono for hex and instructions
+   LAYOUT laptop: title bar, viruses strip, stack full width, hand + decision, then log; phone: same order stacked */
+:root{color-scheme:dark;--pcb:#0d3a2b;--pcb2:#0a2f23;--well:#0a281e;--edge:#2b6b54;--copper:#c98a4b;--ink:#eef5f0;--mute:#a9c4b8;--card:#f7f3ea;--cink:#1d2420;--cmute:#5d6a63;--led:#3fe0e2;--warn:#ffb547;--A:#e5484d;--B:#3e7bfa;--C:#f2c94c;--D:#9b6bff;--E:#f4f4f4}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0}
-body{background:var(--felt);background-image:radial-gradient(ellipse at 50% 0%,#14513c 0,var(--felt) 55%,var(--felt2) 100%);color:var(--ink);font:16px/1.45 Rubik,system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+body{background:var(--pcb);background-image:radial-gradient(ellipse at 50% 0%,#145140 0,var(--pcb) 55%,var(--pcb2) 100%);color:var(--ink);font:16px/1.45 Rubik,system-ui,sans-serif;min-height:100vh;overflow-x:clip}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
 .wrap{max-width:1240px;margin:0 auto;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding-block:18px 10px}
 h1{font-weight:800;font-size:clamp(26px,4vw,38px);line-height:1.05;letter-spacing:-.02em;margin:0}
@@ -26,70 +28,100 @@ h1{font-weight:800;font-size:clamp(26px,4vw,38px);line-height:1.05;letter-spacin
 button{font:inherit;cursor:pointer}
 .btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--edge);background:var(--well);color:var(--ink);font-weight:600}
 .btn:hover{border-color:var(--ink)}
-.btn:focus-visible,.tcard:focus-visible,.hcard:focus-visible{outline:3px solid var(--echo);outline-offset:2px}
-.btn.primary{background:var(--echo);color:#05282a;border-color:var(--echo)}
+.btn:focus-visible,.tcard:focus-visible,.hcard:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+.btn.primary{background:var(--led);color:#04282a;border-color:var(--led)}
 .btn:disabled{opacity:.4;cursor:default}
 select,input{font:16px Rubik,system-ui,sans-serif;background:var(--well);color:var(--ink);border:1px solid var(--edge);border-radius:8px;min-height:40px;padding:0 8px}
-.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-block:8px 14px}
+.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-block:8px 14px}
 .pl{background:var(--well);border:1px solid var(--edge);border-left:6px solid var(--pc);border-radius:12px;padding:10px 12px}
 .pl.turn{box-shadow:0 0 0 2px var(--pc)}
 .pl .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .pl .nm{font-weight:700}
-.pl .who{font-size:13px;color:var(--mute)}
+.pl .who{font-size:13px;color:var(--mute);text-align:right}
 .pl .vp{font-size:28px;font-weight:800;line-height:1}
 .pl .vp small{font-size:13px;font-weight:500;color:var(--mute)}
-.pl .row{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--mute);margin-top:6px}
+.pl .row{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--mute);margin-top:6px;align-items:center}
 .cubes{display:inline-flex;flex-wrap:wrap;gap:2px;vertical-align:middle}
 .cube{width:10px;height:10px;border-radius:2px;background:var(--pc);box-shadow:inset 0 -2px 0 rgba(0,0,0,.25)}
-.claimtag{color:var(--ink)}
-.board{background:var(--felt2);border:1px solid var(--edge);border-radius:18px;padding:12px;box-shadow:inset 0 2px 18px rgba(0,0,0,.35)}
+.reg{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.bitrow{display:inline-flex;gap:3px}
+.bit{width:22px;height:26px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;font:700 13px "IBM Plex Mono",monospace;background:#062019;color:#4d7a69;border:1px solid #1f5241}
+.bit.on{background:var(--led);color:#03302f;border-color:var(--led);box-shadow:0 0 8px rgba(63,224,226,.45)}
+.bit.flip{outline:2px solid var(--warn);outline-offset:1px}
+.hexv{font:700 15px "IBM Plex Mono",monospace}
+.prog{font-size:13px;color:var(--mute)}
+.prog b{color:var(--ink)}
+.board{background:var(--pcb2);border:1px solid var(--edge);border-radius:18px;padding:12px;box-shadow:inset 0 2px 18px rgba(0,0,0,.35)}
+.stackrow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.cpu{flex:0 0 170px;background:#101a17;border:2px solid var(--copper);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;position:relative}
+.cpu h2{margin:0;font:700 22px "IBM Plex Mono",monospace;letter-spacing:.04em;color:var(--copper)}
+.cpu .st{font-size:13px;color:var(--mute)}
+.cpu .run{font-weight:700;color:var(--led)}
+.cpu .idle{font-weight:700;color:var(--warn)}
+.slotwrap{flex:0 1 200px;display:flex;flex-direction:column;gap:4px}
+.pos{font-size:12px;color:var(--mute);font-weight:600}
+.pos.next{color:var(--led)}
+.loadhere{flex:0 1 150px;border:2px dashed var(--edge);border-radius:12px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--mute);font-size:13px;padding:10px;min-height:110px}
 .lanes{display:grid;gap:10px}
-.lane{background:var(--well);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:180px;border:1px dashed var(--edge)}
-.lane.echo{border:2px solid var(--echo);box-shadow:0 0 22px rgba(63,214,216,.25)}
+.lane{background:var(--well);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:160px;border:1px dashed var(--edge)}
+.lane.echo{border:2px solid var(--led)}
 .lh{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-weight:700;font-size:15px}
 .lh span{font-weight:400;font-size:13px;color:var(--mute)}
-.lane.echo .lh{color:var(--echo)}
 .empty{color:var(--mute);font-size:13px;text-align:center;padding:18px 4px}
-.flow{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:8px;gap:8px}
-.tcard{all:unset;cursor:default;display:block;background:var(--card);color:var(--cink);border-radius:10px;border-top:7px solid var(--own);padding:7px 8px;font-size:13px;line-height:1.3;position:relative}
-.tcard.pick{cursor:pointer;outline:2px dashed #ffffff88;outline-offset:2px}
-.tcard.picked{outline:3px solid var(--echo);outline-offset:2px}
+.flow{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:8px;gap:8px;flex-wrap:wrap}
+.tcard{all:unset;cursor:default;display:block;background:var(--card);color:var(--cink);border-radius:10px;border-top:7px solid var(--own);padding:7px 8px;font-size:13px;line-height:1.3;position:relative;height:100%;box-sizing:border-box}
+.tcard.front{box-shadow:0 0 0 3px var(--led)}
+.tcard.pick{cursor:pointer;outline:2px dashed #ffffffaa;outline-offset:2px}
+.tcard.picked{outline:3px solid var(--warn);outline-offset:2px}
 .tcard.fresh{animation:pop .7s ease-out}
-@keyframes pop{0%{transform:scale(.85);box-shadow:0 0 0 6px var(--echo)}100%{transform:none;box-shadow:none}}
+@keyframes pop{0%{transform:scale(.88);box-shadow:0 0 0 6px var(--led)}100%{transform:none}}
 @media (prefers-reduced-motion:reduce){.tcard.fresh{animation:none}}
 .tc-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-weight:700;font-size:14px}
+.tc-top .ins{font-family:"IBM Plex Mono",monospace}
 .tc-own{font-size:12px;color:var(--cmute);font-weight:500;white-space:nowrap}
 .tc-echo{font-weight:700;color:#0d6f71;white-space:nowrap}
-.tc-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;margin-top:4px}
+.tc-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 8px;margin-top:5px}
 .tc-cubes{display:flex;flex-wrap:wrap;gap:6px;min-height:12px}
-.stack{display:inline-flex;align-items:center;gap:2px;font-weight:700;font-size:12px}
-.stack .cube{box-shadow:inset 0 -2px 0 rgba(0,0,0,.3),0 0 0 1px rgba(0,0,0,.25)}
+.stk{display:inline-flex;align-items:center;gap:2px;font-weight:700;font-size:12px}
+.stk .cube{box-shadow:inset 0 -2px 0 rgba(0,0,0,.3),0 0 0 1px rgba(0,0,0,.25)}
+.pips{display:inline-flex;align-items:center;gap:3px}
+.pip{width:11px;height:11px;border-radius:50%;background:#d9d3c4;border:1px solid #b7ae9b}
+.pip.on{background:#0aa9ab;border-color:#067f80}
+.pips .hx{font:700 13px "IBM Plex Mono",monospace;margin-left:4px;color:var(--cink)}
 .tc-claim{padding:2px 6px;border-radius:6px;background:color-mix(in srgb,var(--cl) 22%,white);font-weight:700;font-size:12px;display:inline-block}
 .tc-claim.steal{background:var(--cl);color:#111}
 .tc-claim.fz{background:#ddd;color:#444}
+.tc-note{margin-top:4px;font-size:12px;color:#0d6f71;font-weight:700}
 .tc-pend{margin-top:4px;font-size:12px;color:#7a2a8a;font-weight:600}
-.tc-plus{position:absolute;top:-10px;right:-6px;background:var(--echo);color:#05282a;border-radius:10px;padding:0 7px;font-weight:800;font-size:13px}
+.tc-plus{position:absolute;top:-10px;right:-6px;background:var(--warn);color:#2b1a00;border-radius:10px;padding:0 7px;font-weight:800;font-size:13px}
 .play{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;margin-block:14px}
 .panel{background:var(--well);border:1px solid var(--edge);border-radius:14px;padding:12px}
 .panel h2{font-size:17px;margin:0 0 8px}
-.prompt{font-size:16px;margin-bottom:10px;min-height:24px}
-.prompt b{color:var(--echo)}
+.prompt{font-size:16px;margin-bottom:6px;min-height:24px}
+.prompt b{color:var(--led)}
+.prompt .pips .hx,.opt .pips .hx{color:var(--ink)}
+.decide{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-block:8px}
+.opt{border:1px solid var(--edge);border-radius:12px;padding:10px;background:#0c3326}
+.opt h3{margin:0 0 4px;font-size:16px}
+.opt p{margin:0 0 8px;font-size:14px;color:var(--mute)}
 .err{color:#ffb4a8;font-size:14px;min-height:20px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
 .hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:6px}
 .hcard{all:unset;cursor:pointer;background:var(--card);color:var(--cink);border-radius:12px;padding:10px;min-height:120px;display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.3;box-shadow:0 3px 0 rgba(0,0,0,.25)}
 .hcard:hover{transform:translateY(-2px)}
-.hcard.sel{outline:3px solid var(--echo);outline-offset:2px}
+.hcard.sel{outline:3px solid var(--led);outline-offset:2px}
 .hcard.off{opacity:.55;cursor:default}
 .hcard .n{font-weight:800;font-size:16px}
+.hcard .n.mono{font-size:17px}
 .hcard .k{color:var(--cmute)}
 .hcard .lbl{font-weight:700;font-size:11px;color:var(--cmute)}
 .hcard .now{border-top:1px solid #ddd6c8;padding-top:4px}
-.hcard .ech{margin-top:auto;background:#e6f7f7;border-radius:6px;padding:4px 6px;font-weight:700}
-.recent{font-size:14px;max-height:220px;overflow:auto}
+.hcard .ech{margin-top:auto;background:#e6f7f7;border-radius:6px;padding:5px 6px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.recent{font-size:14px;max-height:240px;overflow:auto}
 .recent div{padding:2px 0;border-bottom:1px solid #ffffff12}
-.recent .ech{color:var(--echo);font-weight:600}
-.log{font:13px/1.45 ui-monospace,Menlo,monospace;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--mute)}
+.recent .ech{color:var(--led);font-weight:600}
+.recent .win{color:var(--warn);font-weight:700}
+.log{font:13px/1.45 "IBM Plex Mono",ui-monospace,Menlo,monospace;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--mute)}
 .log .rd{color:var(--ink);font-weight:700}
 .below{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:28px}
 details summary{cursor:pointer;font-weight:700;min-height:32px}
@@ -97,7 +129,7 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 .ref td,.ref th{text-align:left;padding:4px 6px;border-bottom:1px solid #ffffff18;vertical-align:top}
 .scroll{overflow-x:auto}
 .overlay{position:fixed;inset:0;background:rgba(3,20,14,.78);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
-.dialog{background:var(--felt2);border:1px solid var(--edge);border-radius:16px;padding:18px;width:min(640px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.dialog{background:var(--pcb2);border:1px solid var(--edge);border-radius:16px;padding:18px;width:min(660px,100%);max-height:calc(100vh - 32px);overflow:auto}
 .dialog h2{margin:0 0 10px;font-size:22px}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 16px}
 .form label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
@@ -106,17 +138,19 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 .seatrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-bottom:12px}
 .seatrow label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:700}
 .rank{display:grid;gap:6px;margin:10px 0}
-.rank div{display:flex;justify-content:space-between;padding:8px 12px;border-radius:10px;background:var(--well);border-left:6px solid var(--pc);font-weight:700}
+.rank div{display:flex;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:10px;background:var(--well);border-left:6px solid var(--pc);font-weight:700}
 .note{font-size:13px;color:var(--mute)}
-@media(max-width:760px){.play,.below{grid-template-columns:minmax(0,1fr)}.lane{min-height:120px}.tcard{padding:6px}.hand{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
-@media(max-width:460px){.players{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.pl{padding:8px}.pl .vp{font-size:24px}.pl .who{font-size:12px}.tc-echo{white-space:normal}.lanes{gap:6px}.board{padding:8px}.lane{padding:5px}.lh{flex-direction:column;font-size:13px}.tc-top{font-size:13px;flex-direction:column;gap:0}}
+ol.rules{margin:6px 0;padding-left:20px;font-size:15px}
+ol.rules li{margin-bottom:4px}
+@media(max-width:760px){.play,.below{grid-template-columns:minmax(0,1fr)}.cpu{flex-basis:100%}.slotwrap{flex:1 1 140px}.loadhere{flex:1 1 140px;min-height:60px}.hand{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
+@media(max-width:460px){.players{grid-template-columns:minmax(0,1fr)}.board{padding:8px}.lanes{gap:6px}.lane{padding:5px}.lh{flex-direction:column;font-size:13px}.tc-echo{white-space:normal}.slotwrap{flex:1 1 45%}}
 </style>
 
 <div class="wrap">
   <header>
     <div>
-      <h1>Contested Echoes</h1>
-      <div class="sub">Prototype v0 with placeholder cards. Rules engine shared with the Python simulator.</div>
+      <h1>Race Condition</h1>
+      <div class="sub">Prototype v1 with placeholder cards. Viruses race to hijack a CPU. Rules engine shared with the Python simulator.</div>
     </div>
     <div class="hgrow"></div>
     <div class="chips" id="roundInfo"></div>
@@ -131,16 +165,17 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
     </div>
   </header>
 
-  <section class="players" id="players" aria-label="Players"></section>
+  <section class="players" id="players" aria-label="Viruses"></section>
 
-  <section class="board" aria-label="Echo Track">
-    <div class="lanes" id="lanes"></div>
-    <div class="flow"><span>Cards played this round land in Incoming</span><span>The track shifts right at the end of each round</span></div>
+  <section class="board" aria-label="Program stack">
+    <div id="track"></div>
+    <div class="flow" id="flow"></div>
   </section>
 
   <section class="play">
     <div class="panel">
       <div class="prompt" id="prompt"></div>
+      <div id="decide"></div>
       <div class="err" id="err" role="status"></div>
       <div class="acts" id="acts"></div>
       <div class="hand" id="hand"></div>
@@ -153,14 +188,7 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 
   <section class="below">
     <div class="panel">
-      <details open><summary>How a round works</summary>
-        <ol style="margin:6px 0;padding-left:20px;font-size:15px">
-          <li>Take turns around the table. On your turn do one thing: <b>play a card</b> (its NOW effect happens, then it goes to Incoming with one of your cubes on it), <b>draw 2</b>, or <b>commit</b> up to 2 cubes onto any cards on the track.</li>
-          <li>Delay, Rush, Swap and Sabotage name their targets when played but act at <b>round end</b>, in the order played.</li>
-          <li>At round end, cards in the last slot <b>echo</b>: the ECHO effect goes to whoever has the most cubes on the card. Tied without the owner? It fizzles. Cubes then go home.</li>
-          <li>The track shifts one slot. After the last round, everything left on the track echoes in turn (if the final cascade is on).</li>
-        </ol>
-      </details>
+      <details open><summary>How to play</summary><div id="rules"></div></details>
       <details><summary>Card reference</summary><div class="scroll"><table class="ref" id="ref"></table></div></details>
     </div>
     <div class="panel"><h2>Game log</h2><div class="log" id="log"></div></div>
@@ -170,18 +198,29 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 <div class="overlay" id="setup" hidden>
   <form class="dialog" id="setupForm">
     <h2>New game</h2>
+    <div class="form" style="margin-bottom:12px">
+      <label>Game<select id="gameKind"><option value="race">Race Condition</option><option value="classic">Contested Echoes (classic)</option></select></label>
+      <label>Seed<input id="seed" type="number" min="1"></label>
+    </div>
     <div class="seatrow" id="seats"></div>
-    <div class="form">
-      <label>Turn order<select id="turn_order"><option value="rotate">Rotate start player</option><option value="score">Leader goes first, every round</option><option value="score_final">Leader goes first, final round only</option></select></label>
+    <div class="form" id="raceOpts">
+      <label>Pipeline depth (CPU runs once the stack holds this many)<select id="pipeline_depth"><option>3</option><option>4</option><option>5</option><option selected>6</option><option>7</option></select></label>
+      <label>Program difficulty<select id="sheet_distances"><option value="2,3">2-3 bits to flip</option><option value="1,2">1-2 bits to flip</option><option value="1,2,3">1-3 bits to flip</option></select></label>
+      <label>Program bonus per bit<select id="sheet_bonus_per_bit"><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+      <label class="ck"><input id="race_frozen" type="checkbox" checked>Front card frozen (no new locks)</label>
+    </div>
+    <div class="form" id="classicOpts" hidden>
       <label>Turn pattern<select id="turn_pattern"><option value="cycle">Cycle (A B C D A B C D)</option><option value="snake">Snake (A B C D D C B A)</option></select></label>
       <label>Round structure<select id="turn_structure"><option value="fixed">Fixed turns</option><option value="hold">Hold: pass and come back</option></select></label>
-      <label>Ties without the owner<select id="tie_rule"><option value="owner_then_fizzle">Echo fizzles</option><option value="owner_then_seat">Next seat after owner</option></select></label>
-      <label>Rounds<input id="rounds" type="number" min="2" max="12" value="6"></label>
       <label>Track slots<select id="track_length"><option value="2">2</option><option value="3">3</option></select></label>
-      <label class="ck"><input id="final_cascade" type="checkbox" checked>Final cascade</label>
       <label class="ck"><input id="echo_to_owner" type="checkbox">Echoes always pay the owner</label>
       <label class="ck"><input id="lock_echo_slot" type="checkbox">Lock cubes in the echo slot</label>
-      <label>Seed<input id="seed" type="number" min="1"></label>
+    </div>
+    <div class="form" style="margin-top:10px">
+      <label>Turn order<select id="turn_order"><option value="score">Scheduler: leader first, trailing virus last</option><option value="rotate">Rotate start player</option><option value="score_final">Leader first, final round only</option></select></label>
+      <label>Ties without the owner<select id="tie_rule"><option value="owner_then_fizzle">Lost (fizzles)</option><option value="owner_then_seat">Next seat after owner</option></select></label>
+      <label>Rounds<input id="rounds" type="number" min="2" max="12" value="6"></label>
+      <label class="ck"><input id="final_cascade" type="checkbox" checked>Final cascade (everything left executes)</label>
     </div>
     <p class="note">Greedy bots look one move ahead. Monte Carlo bots imagine the next round many times and are much stronger, but take a second or two per move.</p>
     <div class="err" id="setupErr"></div>
@@ -192,7 +231,7 @@ details summary{cursor:pointer;font-weight:700;min-height:32px}
 <div class="overlay" id="handoff" hidden>
   <div class="dialog" style="text-align:center">
     <h2 id="handoffTitle"></h2>
-    <p class="note">Hands are hidden while the device changes hands.</p>
+    <p class="note">Hands and programs are hidden while the device changes hands.</p>
     <button class="btn primary" id="handoffGo"></button>
   </div>
 </div>
@@ -217,8 +256,15 @@ const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const COLORS = ["var(--A)", "var(--B)", "var(--C)", "var(--D)", "var(--E)"];
 const BOTNAME = { human: "Human", greedy: "Greedy bot", mc: "Monte Carlo bot", random: "Random bot" };
 const SEAT_OPTS = [["human", "Human"], ["greedy", "Greedy bot"], ["mc", "Monte Carlo bot"], ["random", "Random bot"], ["", "Empty"]];
+const RACE_TEXT = {
+  plain: "", rally: "Place up to 2 locks on any cards",
+  delay: "End of turn: target moves 1 place away from the CPU",
+  rush: "End of turn: target jumps 1 place toward the CPU",
+  swap: "End of turn: two targets swap places",
+  sabotage: "End of turn: remove 2 rival locks from target",
+};
 
-let setup = { seats: ["greedy", "greedy", "human", "greedy"], config: {}, seed: 7 };
+let setup = { kind: "race", seats: ["greedy", "greedy", "human", "greedy"], config: {}, seed: 7 };
 let history = [];
 let G = null, botRng = null, timer = null;
 let ui = { card: null, mode: null, targets: [], err: "" };
@@ -226,15 +272,34 @@ let recent = [], fresh = new Set(), viewer = null, shownHuman = null, thinking =
 
 const humans = () => setup.seats.map((k, i) => (k === "human" ? i : -1)).filter((i) => i >= 0);
 const isHuman = (i) => setup.seats[i] === "human";
+const race = () => G.config.cpu_cycle === "turn";
+const payload = () => G.config.payload;
+const kindText = (k) => (race() ? RACE_TEXT[k] : X.KIND_TEXT[k]);
+const lockWord = (n) => (payload() ? `lock${n === 1 ? "" : "s"}` : `cube${n === 1 ? "" : "s"}`);
+const DOT = "\u00b7", ARROW = "\u2192";
+// Race Condition wording for engine log lines (the engine log itself stays shared with Python)
+function say(line) {
+  if (!payload()) return line;
+  return line
+    .replace(/: commit cubes on /, ": place locks on ")
+    .replace(/^(R\d+ \w): play /, "$1: load ")
+    .replace(/: (execute|bank) (\S+)$/, (m, k, c) => `: ${k === "bank" ? "banks" : "executes"} the data from ${c}`)
+    .replace(/ECHO (\S+) -> (\w) \(stolen from (\w)\):.*$/, "CPU executes $1: $2 hijacks it from $3")
+    .replace(/ECHO (\S+) -> (\w):.*$/, "CPU executes $1: $2 captures it")
+    .replace(/ECHO (\S+): tied, fizzles/, "CPU executes $1: locks tied, data lost")
+    .replace(/removed (\d+) cube\(s\)/, "removed $1 lock(s)")
+    .replace(/ -> /g, ` ${ARROW} `);
+}
+const fullConfig = () => (setup.kind === "race" ? { ...X.RACE_CONFIG, ...setup.config } : setup.config);
 
 function start(saved) {
-  if (saved && saved.setup) { setup = saved.setup; history = []; boot(saved.history || []); }
+  if (saved && saved.setup) { setup = saved.setup; boot(saved.history || []); }
   else boot([]);
 }
 
 function boot(replay) {
   clearTimeout(timer);
-  G = X.newGame(setup.seats.length, setup.config, setup.seed);
+  G = X.newGame(setup.seats.length, fullConfig(), setup.seed);
   botRng = X.makeRng(setup.seed * 7919 + 1);
   history = [];
   for (const a of replay) { X.step(G, a); history.push(a); }
@@ -242,16 +307,16 @@ function boot(replay) {
   const hs = humans();
   viewer = hs.length ? hs[0] : null;
   shownHuman = hs.length === 1 ? hs[0] : null;
-  render(); schedule();
+  renderRules(); renderRef(); render(); schedule();
 }
 
 function apply(a) {
   const seat = X.current(G);
   X.step(G, a);
   history.push(a);
-  if (a.kind === "play") fresh = new Set([a.card]); else fresh = new Set(a.targets || []);
-  for (const line of G.lastEvents) recent.push({ seat, line });
-  if (recent.length > 60) recent = recent.slice(-60);
+  if (a.kind === "play") fresh = new Set([a.card]); else if (a.kind === "commit") fresh = new Set(a.targets); else fresh = new Set();
+  if (G.lastEvents.length) recent.push(G.lastEvents.slice());
+  if (recent.length > 40) recent = recent.slice(-40);
   ui = { card: null, mode: null, targets: [], err: "" };
   render(); schedule();
 }
@@ -263,13 +328,12 @@ function schedule() {
   const cur = X.current(G);
   if (isHuman(cur)) {
     if (humans().length > 1 && shownHuman !== cur) { showHandoff(cur); return; }
-    viewer = cur; recentMark = true; render(); return;
+    viewer = cur; render(); return;
   }
   const sp = $("speed").value;
   if (sp === "step") { $("nextBot").hidden = false; return; }
-  timer = setTimeout(botTurn, +sp);
+  timer = setTimeout(botTurn, G.decisions.length ? Math.min(+sp, 300) : +sp);
 }
-let recentMark = false;
 
 function botTurn() {
   const cur = X.current(G);
@@ -281,29 +345,43 @@ function botTurn() {
   }, 30);
 }
 
+// ---------- rendering helpers ----------
+function pipsHtml(d) {
+  return `<span class="pips" title="data ${X.hex(d)} = ${d.toString(2).padStart(4, "0")}">${[8, 4, 2, 1].map((b) => `<i class="pip${d & b ? " on" : ""}"></i>`).join("")}<span class="hx">${X.hex(d)}</span></span>`;
+}
+function bitsHtml(v, target) {
+  return `<span class="bitrow">${[8, 4, 2, 1].map((b) => {
+    const on = !!(v & b), flip = target !== undefined && !!((v ^ target) & b);
+    return `<span class="bit${on ? " on" : ""}${flip ? " flip" : ""}" title="bit ${b}">${on ? 1 : 0}</span>`;
+  }).join("")}</span>`;
+}
+function stacksHtml(tc) {
+  return tc.cubes.map((n, i) => n ? `<span class="stk" style="--pc:${COLORS[i]}">${'<i class="cube"></i>'.repeat(Math.min(n, 6))}${n > 1 ? n : ""}</span>` : "").join("");
+}
+function claimHtml(tc) {
+  const who = X.claimant(tc, G);
+  if (who === null) return `<span class="tc-claim fz">tied: ${payload() ? "data lost" : "fizzles"}</span>`;
+  const steal = who !== tc.owner;
+  const verb = payload() ? (steal ? "hijacks" : "captures") : (steal ? "echo (steal)" : "echo");
+  return `<span class="tc-claim${steal ? " steal" : ""}" style="--cl:${COLORS[who]}">${X.seatChar(who)} ${verb}</span>`;
+}
+
 // ---------- rendering ----------
 function render() {
-  renderHeader(); renderPlayers(); renderLanes(); renderAction(); renderRecent(); renderLog();
+  renderHeader(); renderPlayers(); renderTrack(); renderAction(); renderRecent(); renderLog();
   window.claude?.hot?.snapshot?.(() => ({ setup, history }));
 }
 
 function renderHeader() {
   const c = G.config;
-  const cur = G.gameOver ? -1 : X.current(G);
+  const cur = G.gameOver ? -1 : X.turnSeat(G);
   const done = new Set();
   if (c.turn_structure === "fixed") {
-    // a seat is done once it has taken all its turns this round
     G.order.forEach((s, k) => { const n = G.players.length; const taken = Math.floor((G.turnInRound - k + n - 1) / n); if (taken >= c.turns_per_round) done.add(s); });
   } else G.players.forEach((_, i) => { if (G.tokens[i] === 0) done.add(i); });
   $("roundInfo").innerHTML = G.gameOver ? `<span>Game over</span>` :
-    `<span>Round ${G.round} of ${c.rounds}</span><span>Order</span>` +
+    `<span>Round ${G.round} of ${c.rounds}</span><span>${c.turn_order === "score" ? "Scheduler" : "Order"}</span>` +
     G.order.map((s) => `<span class="chip${s === cur ? " now" : ""}${done.has(s) && s !== cur ? " done" : ""}" style="border-color:${COLORS[s]}">${X.seatChar(s)}</span>`).join("");
-}
-
-function claimsWorth(i) {
-  let v = 0;
-  for (const tc of X.trackCards(G)) if (X.claimant(tc, G) === i) v += G.table[tc.card].echo.vp;
-  return v;
 }
 
 function renderPlayers() {
@@ -311,54 +389,71 @@ function renderPlayers() {
   $("players").innerHTML = G.players.map((p, i) => {
     const kind = setup.seats[i];
     const me = viewer === i && humans().length === 1 ? " (you)" : "";
-    const status = thinking === i ? "thinking..." : (cur === i ? "to play" : "");
+    const status = thinking === i ? "thinking..." : (cur === i ? (G.decisions.length ? "deciding" : "to play") : "");
+    const leads = X.trackCards(G).filter((tc) => X.claimant(tc, G) === i);
     const tokens = G.config.turn_structure === "hold" ? `<span>actions left ${G.tokens[i]}${G.passed[i] ? ", passed" : ""}</span>` : "";
+    let reg = "";
+    if (payload()) {
+      const sh = G.sheets[i];
+      const mine = viewer === i && (humans().length === 1 || cur === i) || G.gameOver;
+      const done = G.log.filter((l) => l.startsWith(`  ${X.seatChar(i)} completes program`)).length;
+      reg = `<div class="reg">${bitsHtml(G.registers[i], mine && sh ? sh.out : undefined)}<span class="hexv">${X.hex(G.registers[i])}</span>
+        <span class="prog">${sh ? (mine ? `program <b class="mono">${X.hex(sh.inp)} ${ARROW} ${X.hex(sh.out)}</b>, ${X.bits(G.registers[i] ^ sh.out)} bit${X.bits(G.registers[i] ^ sh.out) === 1 ? "" : "s"} to flip, +${sh.bonus}` : "program secret") : "no program"}${done ? ` ${DOT} ${done} done` : ""}</span></div>`;
+    }
+    const claimTxt = payload() ? `leads ${leads.length} card${leads.length === 1 ? "" : "s"}` : `+${leads.reduce((a, tc) => a + G.table[tc.card].echo.vp, 0)} on track`;
     return `<div class="pl${cur === i ? " turn" : ""}" style="--pc:${COLORS[i]}">
-      <div class="top"><span class="nm">${X.seatChar(i)}${me}</span><span class="who">${esc(BOTNAME[kind])}${status ? " · " + status : ""}</span></div>
-      <div class="top" style="margin-top:6px"><span class="vp">${p.vp} <small>VP</small></span><span class="claimtag" title="Echo VP this player would collect if the track resolved now">+${claimsWorth(i)} <small style="color:var(--mute)">on track</small></span></div>
-      <div class="row"><span class="cubes" title="cubes in supply">${'<i class="cube"></i>'.repeat(p.supply)}</span><span>${p.supply} cube${p.supply === 1 ? "" : "s"} ready, ${p.reserve} to earn</span><span>${p.hand.length} card${p.hand.length === 1 ? "" : "s"}</span>${tokens}</div>
+      <div class="top"><span class="nm">${payload() ? "Virus " : ""}${X.seatChar(i)}${me}</span><span class="who">${esc(BOTNAME[kind])}${status ? ` ${DOT} ` + status : ""}</span></div>
+      <div class="top" style="margin-top:6px"><span class="vp">${p.vp} <small>VP</small></span><span>${claimTxt}</span></div>
+      ${reg}
+      <div class="row"><span class="cubes">${'<i class="cube"></i>'.repeat(p.supply)}</span><span>${p.supply} ${lockWord(p.supply)} ready, ${p.reserve} to earn</span><span>${p.hand.length} card${p.hand.length === 1 ? "" : "s"}</span>${tokens}</div>
     </div>`;
   }).join("");
 }
 
-function laneHead(si, L) {
-  if (si === 0) return `Incoming <span>enters slot 1 at round end</span>`;
-  if (si === L) return `Slot ${si} <span>echoes at round end</span>`;
-  return `Slot ${si} <span>${L - si} round${L - si > 1 ? "s" : ""} to go</span>`;
-}
-
-function trackCardHtml(tc, si) {
+function trackCardHtml(tc, si, idx) {
   const ct = G.table[tc.card];
-  const who = X.claimant(tc, G);
   const pend = G.pending.filter((p) => p.targets.includes(tc.card)).map((p) => `${G.table[p.card].name} by ${X.seatChar(p.seat)}`);
-  const ownPend = G.pending.find((p) => p.card === tc.card);
-  const stacks = tc.cubes.map((n, i) => n ? `<span class="stack" style="--pc:${COLORS[i]}">${'<i class="cube"></i>'.repeat(Math.min(n, 6))}${n > 1 ? n : ""}</span>` : "").join("");
-  const claim = who === null ? `<span class="tc-claim fz">tied: fizzles</span>` :
-    `<span class="tc-claim${who !== tc.owner ? " steal" : ""}" style="--cl:${COLORS[who]}">echo to ${X.seatChar(who)}${who !== tc.owner ? " (steal)" : ""}</span>`;
-  const pickable = ui.mode && ui.mode !== "self" && pickableCard(tc.card, si);
+  const pickable = ui.mode && pickableCard(tc.card, si, idx);
   const nPicked = ui.targets.filter((t) => t === tc.card).length;
-  return `<button class="tcard${pickable ? " pick" : ""}${nPicked ? " picked" : ""}${fresh.has(tc.card) ? " fresh" : ""}" style="--own:${COLORS[tc.owner]}" data-card="${tc.card}" ${pickable ? "" : 'tabindex="-1"'} aria-label="${esc(ct.name)} owned by ${X.seatChar(tc.owner)}">
-    ${nPicked ? `<span class="tc-plus">${ui.mode === "commit" || ui.mode === "rally" ? "+" + nPicked : "target"}</span>` : ""}
-    <div class="tc-top"><span>${esc(ct.name)} <span class="tc-own">by ${X.seatChar(tc.owner)}</span></span><span class="tc-echo">${esc(X.describeEffect(ct.echo))}</span></div>
-    <div class="tc-row"><span class="tc-cubes">${stacks || '<span style="color:var(--cmute)">no cubes</span>'}</span>${claim}</div>
+  const front = race() && idx === 0;
+  const frozen = front && G.config.lock_echo_slot;
+  const val = payload() ? pipsHtml(G.data[tc.card]) : `<span class="tc-echo">${esc(X.describeEffect(ct.echo))}</span>`;
+  return `<button class="tcard${pickable ? " pick" : ""}${nPicked ? " picked" : ""}${fresh.has(tc.card) ? " fresh" : ""}${front ? " front" : ""}" style="--own:${COLORS[tc.owner]}" data-card="${tc.card}" ${pickable ? "" : 'tabindex="-1"'} aria-label="${esc(ct.name)} loaded by ${X.seatChar(tc.owner)}">
+    ${nPicked ? `<span class="tc-plus">${ui.mode === "target" ? "target" : "+" + nPicked}</span>` : ""}
+    <div class="tc-top"><span><span class="ins">${esc(ct.name)}</span> <span class="tc-own">by ${X.seatChar(tc.owner)}</span></span>${val}</div>
+    <div class="tc-row"><span class="tc-cubes">${stacksHtml(tc) || `<span style="color:var(--cmute)">no ${lockWord(0)}</span>`}</span>${claimHtml(tc)}</div>
+    ${frozen ? `<div class="tc-note">Frozen: no new locks</div>` : ""}
     ${pend.map((t) => `<div class="tc-pend">Targeted: ${esc(t)}</div>`).join("")}
-    ${ownPend ? `<div class="tc-pend">Will act at round end</div>` : ""}
   </button>`;
 }
 
-function renderLanes() {
+function renderTrack() {
+  if (race()) {
+    const q = G.slots[0];
+    const depth = G.config.pipeline_depth;
+    const status = q.length >= depth ? `<span class="run">RUNNING</span>: front card executes at the end of this turn`
+      : q.length === depth - 1 ? `<span class="idle">ARMED</span>: executes at the end of this turn if a card is loaded`
+      : `<span class="idle">IDLE</span>: runs once the stack holds ${depth}`;
+    $("track").innerHTML = `<div class="stackrow">
+      <div class="cpu"><h2>CPU</h2><div class="st">Stack ${q.length} / ${depth}</div><div class="st">${status}</div></div>
+      ${q.map((tc, i) => `<div class="slotwrap"><span class="pos${i === 0 ? " next" : ""}">${i === 0 ? "Next to execute" : `#${i + 1}`}</span>${trackCardHtml(tc, 0, i)}</div>`).join("")}
+      <div class="loadhere">New cards load at the back</div>
+    </div>`;
+    $("flow").innerHTML = `<span>The lock holder captures each executed card's data</span><span>Then: execute it on your register, or bank its pips</span>`;
+    return;
+  }
   const L = G.config.track_length;
-  $("lanes").style.gridTemplateColumns = `repeat(${L + 1}, minmax(0,1fr))`;
-  $("lanes").innerHTML = G.slots.map((slot, si) =>
-    `<div class="lane${si === L ? " echo" : ""}"><div class="lh">${laneHead(si, L)}</div>
-      ${slot.length ? slot.map((tc) => trackCardHtml(tc, si)).join("") : `<div class="empty">empty</div>`}</div>`).join("");
+  const head = (si) => si === 0 ? `Incoming <span>enters slot 1 at round end</span>` : si === L ? `Slot ${si} <span>echoes at round end</span>` : `Slot ${si} <span>${L - si} round${L - si > 1 ? "s" : ""} to go</span>`;
+  $("track").innerHTML = `<div class="lanes" style="grid-template-columns:repeat(${L + 1},minmax(0,1fr))">` + G.slots.map((slot, si) =>
+    `<div class="lane${si === L ? " echo" : ""}"><div class="lh">${head(si)}</div>${slot.length ? slot.map((tc, i) => trackCardHtml(tc, si, i)).join("") : `<div class="empty">empty</div>`}</div>`).join("") + `</div>`;
+  $("flow").innerHTML = `<span>Cards played this round land in Incoming</span><span>The track shifts right at the end of each round</span>`;
 }
 
-function pickableCard(card, si) {
+function pickableCard(card, si, idx) {
   const c = G.config;
-  const locked = c.lock_echo_slot && si === c.track_length;
+  const locked = c.lock_echo_slot && (race() ? idx === 0 : si === c.track_length);
   if (ui.mode === "commit" || ui.mode === "rally") return !locked;
-  if (ui.mode === "target") return !(G.table[ui.card].kind === "sabotage" && locked);
+  if (ui.mode === "target") return card !== ui.card && !(G.table[ui.card].kind === "sabotage" && locked);
   return false;
 }
 
@@ -370,64 +465,112 @@ function maxPicks() {
   return 0;
 }
 
+function decisionHtml() {
+  const [seat, card] = G.decisions[0];
+  const d = G.data[card];
+  const reg = G.registers[seat], sh = G.sheets[seat];
+  const after = reg ^ d;
+  let exec = `Register ${X.hex(reg)} ${ARROW} ${X.hex(after)}.`;
+  if (sh) {
+    const d0 = X.bits(reg ^ sh.out), d1 = X.bits(after ^ sh.out);
+    exec += d1 === 0 ? ` <b>Completes your program: +${sh.bonus} VP.</b>` : ` Bits to flip: ${d0} ${ARROW} ${d1}.`;
+  }
+  return `<div class="decide">
+    <div class="opt"><h3>Execute</h3><p>${bitsHtml(reg, sh ? sh.out : undefined)} ${ARROW} ${bitsHtml(after, sh ? sh.out : undefined)}</p><p>${exec}</p><button class="btn primary" data-act="execute">Execute ${X.hex(d)}</button></div>
+    <div class="opt"><h3>Bank</h3><p>Score its pips now and leave your register as it is.</p><p>+${X.bits(d)} VP</p><button class="btn" data-act="bank">Bank +${X.bits(d)} VP</button></div>
+  </div>`;
+}
+
 function renderAction() {
   const cur = G.gameOver ? -1 : X.current(G);
   const myTurn = !G.gameOver && isHuman(cur) && viewer === cur;
+  const deciding = myTurn && G.decisions.length > 0;
   const me = viewer !== null ? G.players[viewer] : null;
-  let prompt = "", acts = "";
+  let prompt = "", acts = "", decide = "";
   if (G.gameOver) prompt = "The game is over.";
   else if (!myTurn) prompt = thinking !== null ? `<b>${X.seatChar(thinking)}</b> is thinking...` : `Waiting for <b>${X.seatChar(cur)}</b>.`;
-  else if (!ui.mode && ui.card === null) {
-    prompt = `Your turn, <b>${X.seatChar(cur)}</b>. Pick a card to play, or draw, or commit cubes.`;
+  else if (deciding) {
+    const card = G.decisions[0][1];
+    prompt = `You captured the data from <b>${esc(X.cardName(G, card))}</b>: ${pipsHtml(G.data[card])}`;
+    decide = decisionHtml();
+  } else if (!ui.mode && ui.card === null) {
+    prompt = `Your turn, <b>${X.seatChar(cur)}</b>. Load a card, or ${payload() ? "fetch" : "draw"}, or place ${lockWord(2)}.`;
     const legal = X.legalActions(G);
-    acts = `<button class="btn" data-act="draw" ${legal.some((a) => a.kind === "draw") ? "" : "disabled"}>Draw ${G.config.draw_count}</button>
-      <button class="btn" data-act="commit" ${legal.some((a) => a.kind === "commit") ? "" : "disabled"}>Commit cubes</button>
+    acts = `<button class="btn" data-act="draw" ${legal.some((a) => a.kind === "draw") ? "" : "disabled"}>${payload() ? "Fetch" : "Draw"} ${G.config.draw_count}</button>
+      <button class="btn" data-act="commit" ${legal.some((a) => a.kind === "commit") ? "" : "disabled"}>Place ${lockWord(2)}</button>
       ${legal.some((a) => a.kind === "pass") ? `<button class="btn" data-act="pass">Pass</button>` : ""}`;
   } else {
     const n = ui.targets.length, max = maxPicks();
     const ct = ui.card !== null ? G.table[ui.card] : null;
-    if (ui.mode === "commit") prompt = `Tap up to ${max} card${max > 1 ? "s" : ""} on the track to put cubes on (tap twice to stack). <b>${n}/${max}</b>`;
-    else if (ui.mode === "rally") prompt = `Rally: tap up to ${max} track card${max !== 1 ? "s" : ""} for extra cubes, or put them on the Rally itself. <b>${n}/${max}</b>`;
-    else if (ui.mode === "target") prompt = `${esc(ct.name)}: tap ${max} card${max > 1 ? "s" : ""} on the track. It acts at round end. <b>${n}/${max}</b>`;
-    else prompt = `Play <b>${esc(ct.name)}</b>? NOW: ${esc((X.KIND_TEXT[ct.kind] ? X.KIND_TEXT[ct.kind] + "; " : "") + X.describeEffect(ct.now))}. It goes to Incoming${me.supply ? " with one of your cubes" : ""}.`;
-    acts = `<button class="btn primary" data-act="confirm">${ui.mode === "commit" ? "Place cubes" : "Play card"}</button>
-      ${ui.mode === "rally" && n < max ? `<button class="btn" data-act="self">Cube on the Rally itself</button>` : ""}
+    if (ui.mode === "commit") prompt = `Tap up to ${max} card${max > 1 ? "s" : ""} to place ${lockWord(2)} (tap twice to stack). <b>${n}/${max}</b>`;
+    else if (ui.mode === "rally") prompt = `${esc(ct.name)}: tap up to ${max} card${max !== 1 ? "s" : ""} for extra ${lockWord(2)}, or put them on this card. <b>${n}/${max}</b>`;
+    else if (ui.mode === "target") prompt = `${esc(ct.name)}: tap ${max} card${max > 1 ? "s" : ""} in the ${race() ? "stack" : "track"}. <b>${n}/${max}</b>`;
+    else prompt = `Load <b>${esc(ct.name)}</b>? ${esc([kindText(ct.kind), X.describeEffect(ct.now) !== "-" ? "Now: " + X.describeEffect(ct.now) : ""].filter(Boolean).join(". "))}. It goes to the ${race() ? "back of the stack" : "Incoming lane"}${me.supply ? ` with one of your ${lockWord(2)}` : ""}.`;
+    acts = `<button class="btn primary" data-act="confirm">${ui.mode === "commit" ? "Place" : "Load card"}</button>
+      ${ui.mode === "rally" && n < max ? `<button class="btn" data-act="self">${lockWord(1)} on this card</button>` : ""}
       ${n ? `<button class="btn" data-act="clear">Clear picks</button>` : ""}
       <button class="btn" data-act="cancel">Cancel</button>`;
   }
   $("prompt").innerHTML = prompt;
+  $("decide").innerHTML = decide;
   $("acts").innerHTML = acts;
   $("err").textContent = ui.err;
   const showHand = me && (myTurn || humans().length === 1);
+  const handOff = !myTurn || deciding;
   $("hand").innerHTML = !showHand ? (viewer === null ? `<p class="note">All seats are bots. Watch, or start a new game with a human seat.</p>` : "") :
     me.hand.map((c) => {
       const ct = G.table[c];
-      return `<button class="hcard${ui.card === c ? " sel" : ""}${myTurn ? "" : " off"}" data-hand="${c}" ${myTurn ? "" : 'tabindex="-1"'}>
-        <span class="n">${esc(ct.name)}</span>
-        ${X.KIND_TEXT[ct.kind] ? `<span class="k">${esc(X.KIND_TEXT[ct.kind])}</span>` : ""}
-        <span class="now"><span class="lbl">NOW</span> ${esc(X.describeEffect(ct.now))}</span>
-        <span class="ech"><span class="lbl">ECHO</span> ${esc(X.describeEffect(ct.echo))}</span>
+      const kt = kindText(ct.kind);
+      const now = X.describeEffect(ct.now);
+      return `<button class="hcard${ui.card === c ? " sel" : ""}${handOff ? " off" : ""}" data-hand="${c}" ${handOff ? 'tabindex="-1"' : ""}>
+        <span class="n${payload() ? " mono" : ""}">${esc(ct.name)}</span>
+        ${kt ? `<span class="k">${esc(kt)}</span>` : ""}
+        ${now !== "-" ? `<span class="now"><span class="lbl">NOW</span> ${esc(now)}</span>` : (kt ? "" : `<span class="k">No instruction: pure data</span>`)}
+        <span class="ech">${payload() ? `<span class="lbl">DATA</span>${pipsHtml(G.data[c])}<span class="lbl">bank +${X.bits(G.data[c])}</span>` : `<span><span class="lbl">ECHO</span> ${esc(X.describeEffect(ct.echo))}</span>`}</span>
       </button>`;
     }).join("");
 }
 
 function renderRecent() {
-  const items = recent.slice(-24).reverse();
-  $("recent").innerHTML = items.length ? items.map((r) => {
-    const echo = /ECHO|fizzles|swapped|removed|slot \d -> /.test(r.line);
-    return `<div class="${echo ? "ech" : ""}">${esc(r.line.trim())}</div>`;
-  }).join("") : `<p class="note">Moves and round-end results appear here, newest first.</p>`;
+  // newest move first; the lines within one move stay in the order they happened
+  const items = recent.slice(-15).reverse().flat();
+  $("recent").innerHTML = items.length ? items.map((line) => {
+    const win = /completes program/.test(line);
+    const ech = /ECHO|fizzles|swapped|removed|-> \d|executes|banks/.test(line);
+    const sub = line.startsWith("  ") ? ' style="padding-left:14px"' : "";
+    return `<div class="${win ? "win" : ech ? "ech" : ""}"${sub}>${esc(say(line).trim())}</div>`;
+  }).join("") : `<p class="note">Moves and executions appear here, newest first.</p>`;
 }
 
 function renderLog() {
   const el = $("log");
-  el.innerHTML = G.log.map((l) => `<div class="${l.startsWith("--") ? "rd" : ""}">${esc(l)}</div>`).join("");
+  el.innerHTML = G.log.map((l) => `<div class="${l.startsWith("--") ? "rd" : ""}">${esc(say(l))}</div>`).join("");
   el.scrollTop = el.scrollHeight;
 }
 
+function renderRules() {
+  $("rules").innerHTML = race() ? `<ol class="rules">
+    <li>You are a virus. Your <b>register</b> is four bits (8 4 2 1), shown as a hex digit. Your secret <b>program</b> says which value to turn it into.</li>
+    <li>On your turn do one thing: <b>load</b> a card (its instruction happens, then it goes to the back of the stack with one of your locks on it), <b>fetch</b> 2 cards, or <b>place</b> up to 2 locks on cards in the stack.</li>
+    <li>At the end of every turn, once the stack holds ${G.config.pipeline_depth} cards, the CPU <b>executes</b> the front card. Whoever holds the most locks on it captures its data. ${G.config.lock_echo_slot ? "The front card is frozen: no new locks." : ""}</li>
+    <li>Captured data: <b>execute</b> it (flip your register bits wherever the card has a lit pip) or <b>bank</b> it (score its pips).</li>
+    <li>When your register matches your program's output, reveal it and score its bonus, then load a new program.</li>
+    <li>${G.config.turn_order === "score" ? "The scheduler sets turn order each round: highest score first, lowest score last." : "The start player moves each round."} Most VP after ${G.config.rounds} rounds wins.</li></ol>`
+  : `<ol class="rules">
+    <li>On your turn: <b>play a card</b> (NOW effect, then it goes to Incoming with one of your cubes), <b>draw 2</b>, or <b>commit</b> up to 2 cubes onto cards on the track.</li>
+    <li>Delay, Rush, Swap and Sabotage name targets when played and act at round end, in order.</li>
+    <li>At round end, cards in the last slot echo: the ECHO effect goes to whoever has the most cubes on the card.</li>
+    <li>The track shifts one slot. After the last round, everything left echoes (if the final cascade is on).</li></ol>`;
+}
+
 function renderRef() {
-  $("ref").innerHTML = `<tr><th>Card</th><th>Copies</th><th>NOW</th><th>ECHO</th></tr>` + X.DEFAULT_DECK.map((ct) =>
-    `<tr><td><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc((X.KIND_TEXT[ct.kind] ? X.KIND_TEXT[ct.kind] + "; " : "") + X.describeEffect(ct.now))}</td><td>${esc(X.describeEffect(ct.echo))}</td></tr>`).join("");
+  const deck = setup.kind === "race" ? X.RACE_DECK : X.DEFAULT_DECK;
+  const isRace = setup.kind === "race";
+  $("ref").innerHTML = isRace
+    ? `<tr><th>Card</th><th>Copies</th><th>Instruction</th><th>Data on the copies</th></tr>` + deck.map((ct) =>
+      `<tr><td class="mono"><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc([RACE_TEXT[ct.kind], X.describeEffect(ct.now) !== "-" ? X.describeEffect(ct.now) : ""].filter(Boolean).join("; ") || "none")}</td><td class="mono">${ct.data.map(X.hex).join(" ")}</td></tr>`).join("")
+    : `<tr><th>Card</th><th>Copies</th><th>NOW</th><th>ECHO</th></tr>` + deck.map((ct) =>
+      `<tr><td><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc((X.KIND_TEXT[ct.kind] ? X.KIND_TEXT[ct.kind] + "; " : "") + X.describeEffect(ct.now))}</td><td>${esc(X.describeEffect(ct.echo))}</td></tr>`).join("");
 }
 
 // ---------- input ----------
@@ -443,6 +586,10 @@ document.addEventListener("click", (ev) => {
   const cur = X.current(G);
   if (!isHuman(cur) || viewer !== cur) return;
   ui.err = "";
+  if (G.decisions.length) {
+    if (t.dataset.act === "execute" || t.dataset.act === "bank") submit({ kind: t.dataset.act, card: G.decisions[0][1], targets: [] });
+    return;
+  }
   if (t.dataset.hand !== undefined) {
     const c = +t.dataset.hand;
     const ct = G.table[c];
@@ -451,7 +598,7 @@ document.addEventListener("click", (ev) => {
     if (!ui.mode) return;
     const c = +t.dataset.card;
     const loc = X.find(G, c);
-    if (!loc || !pickableCard(c, loc[0])) return;
+    if (!loc || !pickableCard(c, loc[0], loc[1])) return;
     if (ui.mode === "target") {
       if (ui.targets.includes(c)) ui.targets = ui.targets.filter((x) => x !== c);
       else if (ui.targets.length < maxPicks()) ui.targets.push(c);
@@ -466,7 +613,7 @@ document.addEventListener("click", (ev) => {
     if (act === "self" && ui.targets.length < maxPicks()) ui.targets.push(ui.card);
     if (act === "confirm") {
       if (ui.mode === "commit") {
-        if (!ui.targets.length) { ui.err = "Tap at least one card on the track."; render(); return; }
+        if (!ui.targets.length) { ui.err = "Tap at least one card first."; render(); return; }
         return submit({ kind: "commit", targets: ui.targets.slice() });
       }
       if (ui.mode === "target" && ui.targets.length < maxPicks()) { ui.err = `Pick ${maxPicks()} target${maxPicks() > 1 ? "s" : ""} first.`; render(); return; }
@@ -481,8 +628,8 @@ $("nextBot").addEventListener("click", () => { $("nextBot").hidden = true; botTu
 
 // ---------- dialogs ----------
 function showHandoff(seat) {
-  $("handoffTitle").textContent = `Player ${X.seatChar(seat)}'s turn`;
-  $("handoffGo").textContent = `I'm player ${X.seatChar(seat)}, show my hand`;
+  $("handoffTitle").textContent = G.decisions.length ? `Virus ${X.seatChar(seat)} captured data` : `Player ${X.seatChar(seat)}'s turn`;
+  $("handoffGo").textContent = `I'm player ${X.seatChar(seat)}, show my cards`;
   viewer = null; render();
   $("handoff").hidden = false;
   $("handoffGo").onclick = () => { $("handoff").hidden = true; shownHuman = seat; viewer = seat; render(); };
@@ -491,24 +638,34 @@ function showHandoff(seat) {
 function showEnd() {
   const w = X.winners(G);
   const order = G.players.map((p, i) => i).sort((a, b) => G.players[b].vp - G.players[a].vp || G.players[b].supply - G.players[a].supply);
-  $("endTitle").textContent = w.length > 1 ? `Shared win: ${w.map(X.seatChar).join(" and ")}` : `${X.seatChar(w[0])} wins`;
-  $("endRank").innerHTML = order.map((i) => `<div style="--pc:${COLORS[i]}"><span>${X.seatChar(i)} · ${esc(BOTNAME[setup.seats[i]])}</span><span>${G.players[i].vp} VP</span></div>`).join("");
+  const done = (i) => G.log.filter((l) => l.startsWith(`  ${X.seatChar(i)} completes program`)).length;
+  $("endTitle").textContent = w.length > 1 ? `Shared win: ${w.map(X.seatChar).join(" and ")}` : `${payload() ? "Virus " : ""}${X.seatChar(w[0])} wins`;
+  $("endRank").innerHTML = order.map((i) => `<div style="--pc:${COLORS[i]}"><span>${X.seatChar(i)} ${DOT} ${esc(BOTNAME[setup.seats[i]])}${payload() ? ` ${DOT} ${done(i)} program${done(i) === 1 ? "" : "s"}` : ""}</span><span>${G.players[i].vp} VP</span></div>`).join("");
   const st = G.stats;
-  $("endStats").textContent = `${st.echoes} echoes resolved, ${st.stolen} stolen, ${st.fizzled} fizzled. Seed ${setup.seed}.`;
+  $("endStats").textContent = payload()
+    ? `${st.echoes} cards executed, ${st.stolen} hijacked, ${st.sheets} programs completed. Seed ${setup.seed}.`
+    : `${st.echoes} echoes resolved, ${st.stolen} stolen, ${st.fizzled} fizzled. Seed ${setup.seed}.`;
   $("endDlg").hidden = false;
 }
 $("endClose").onclick = () => { $("endDlg").hidden = true; };
 $("againBtn").onclick = () => { $("endDlg").hidden = true; setup.seed = 1 + Math.floor(Math.random() * 99999); boot([]); };
 $("endSetup").onclick = () => { $("endDlg").hidden = true; openSetup(); };
 
+function syncKind() { const r = $("gameKind").value === "race"; $("raceOpts").hidden = !r; $("classicOpts").hidden = r; }
+$("gameKind").addEventListener("change", syncKind);
+
 function openSetup() {
   $("seats").innerHTML = [0, 1, 2, 3, 4].map((i) => `<label style="color:${COLORS[i]}">Seat ${X.seatChar(i)}
     <select id="seat${i}">${SEAT_OPTS.map(([v, l]) => `<option value="${v}"${(setup.seats[i] || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>`).join("");
-  const c = { ...X.DEFAULT_CONFIG, ...setup.config };
-  for (const k of ["turn_order", "turn_pattern", "turn_structure", "tie_rule", "rounds", "track_length"]) $(k).value = c[k];
+  $("gameKind").value = setup.kind;
+  const c = { ...X.DEFAULT_CONFIG, ...fullConfig() };
+  for (const k of ["turn_order", "turn_pattern", "turn_structure", "tie_rule", "rounds", "track_length", "pipeline_depth", "sheet_bonus_per_bit"]) $(k).value = c[k];
+  $("sheet_distances").value = c.sheet_distances.join(",");
   for (const k of ["final_cascade", "echo_to_owner", "lock_echo_slot"]) $(k).checked = c[k];
+  $("race_frozen").checked = setup.kind === "race" ? c.lock_echo_slot : true;
   $("seed").value = 1 + Math.floor(Math.random() * 99999);
   $("setupErr").textContent = "";
+  syncKind();
   $("setup").hidden = false;
 }
 $("newBtn").onclick = openSetup;
@@ -517,17 +674,24 @@ $("setupForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const seats = [0, 1, 2, 3, 4].map((i) => $("seat" + i).value).filter(Boolean);
   if (seats.length < 2) { $("setupErr").textContent = "Choose at least 2 seats."; return; }
-  const config = {};
-  for (const k of ["turn_order", "turn_pattern", "turn_structure", "tie_rule"]) config[k] = $(k).value;
-  config.rounds = Math.max(2, Math.min(12, +$("rounds").value || 6));
-  config.track_length = +$("track_length").value;
-  for (const k of ["final_cascade", "echo_to_owner", "lock_echo_slot"]) config[k] = $(k).checked;
-  setup = { seats, config, seed: Math.max(1, +$("seed").value || 1) };
+  const kind = $("gameKind").value;
+  const config = { turn_order: $("turn_order").value, tie_rule: $("tie_rule").value,
+    rounds: Math.max(2, Math.min(12, +$("rounds").value || 6)), final_cascade: $("final_cascade").checked };
+  if (kind === "race") {
+    config.pipeline_depth = +$("pipeline_depth").value;
+    config.sheet_distances = $("sheet_distances").value.split(",").map(Number);
+    config.sheet_bonus_per_bit = +$("sheet_bonus_per_bit").value;
+    config.lock_echo_slot = $("race_frozen").checked;
+  } else {
+    for (const k of ["turn_pattern", "turn_structure"]) config[k] = $(k).value;
+    config.track_length = +$("track_length").value;
+    for (const k of ["echo_to_owner", "lock_echo_slot"]) config[k] = $(k).checked;
+  }
+  setup = { kind, seats, config, seed: Math.max(1, +$("seed").value || 1) };
   $("setup").hidden = true;
   boot([]);
 });
 
-renderRef();
 const hot = window.claude?.hot;
 if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
 }

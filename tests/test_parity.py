@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from echoes.config import GameConfig
+from echoes.config import GameConfig, race_condition
 from echoes.engine import Action, step
-from echoes.state import new_game
+from echoes.state import Sheet, new_game
 
 GAMES = json.loads((Path(__file__).parent / "fixtures" / "parity.json").read_text())
 
@@ -23,14 +23,23 @@ class ReplayRng:
         self.shuffles = iter(shuffles)
 
     def shuffle(self, x):
-        rec = next(self.shuffles)
-        assert sorted(rec) == sorted(x), "shuffle applied to different cards"
+        rec = [Sheet(r["inp"], r["out"], r["bonus"]) if isinstance(r, dict) else r for r in next(self.shuffles)]
+        key = lambda v: (v.inp, v.out, v.bonus) if isinstance(v, Sheet) else (v,)  # noqa: E731
+        assert sorted(rec, key=key) == sorted(x, key=key), "shuffle applied to different items"
         x[:] = rec
+
+
+def config_from(spec: dict) -> GameConfig:
+    spec = dict(spec)
+    preset = spec.pop("preset", None)
+    if "sheet_distances" in spec:
+        spec["sheet_distances"] = tuple(spec["sheet_distances"])
+    return race_condition(**spec) if preset == "race" else replace(GameConfig(), **spec)
 
 
 @pytest.mark.parametrize("game", GAMES, ids=lambda g: f"{g['n']}p-{'-'.join(f'{k}={v}' for k, v in g['config'].items()) or 'base'}")
 def test_js_and_python_engines_agree(game):
-    cfg = replace(GameConfig(), **game["config"])
+    cfg = config_from(game["config"])
     s = new_game(game["n"], cfg, rng=ReplayRng(game["shuffles"]))
     for a in game["actions"]:
         step(s, Action(a["kind"], a["card"], tuple(a["targets"])))

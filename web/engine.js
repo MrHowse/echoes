@@ -20,6 +20,20 @@ const Echoes = (() => {
     { name: "Swap", kind: "swap", now: E(), echo: E(2), count: 3 },
     { name: "Sabotage", kind: "sabotage", now: E(), echo: E(2), count: 4 },
   ];
+  // Race Condition deck (mirror echoes/cards.py RACE_DECK): one 4-bit data pattern per copy.
+  const RACE_DECK = [
+    { name: "ADD", kind: "plain", now: E(1), echo: E(), count: 8, data: [1, 2, 4, 8, 1, 2, 4, 8] },
+    { name: "FORK", kind: "plain", now: E(0, 1), echo: E(), count: 6, data: [1, 2, 4, 8, 3, 12] },
+    { name: "FETCH", kind: "plain", now: E(0, 0, 1), echo: E(), count: 6, data: [8, 4, 2, 1, 5, 10] },
+    { name: "LOCK", kind: "rally", now: E(), echo: E(), count: 5, data: [1, 2, 4, 8, 6] },
+    { name: "NOP", kind: "delay", now: E(), echo: E(), count: 4, data: [1, 2, 4, 8] },
+    { name: "JMP", kind: "rush", now: E(), echo: E(), count: 4, data: [8, 4, 2, 1] },
+    { name: "XCHG", kind: "swap", now: E(), echo: E(), count: 3, data: [9, 6, 3] },
+    { name: "KILL", kind: "sabotage", now: E(), echo: E(), count: 4, data: [1, 2, 4, 8] },
+    { name: "DATA", kind: "plain", now: E(), echo: E(), count: 4, data: [7, 11, 13, 14] },
+  ];
+  const bits = (x) => { let n = 0; while (x) { n += x & 1; x >>= 1; } return n; };
+  const hex = (x) => x.toString(16).toUpperCase();
   const KIND_TEXT = {
     plain: "",
     rally: "Place up to 2 cubes on any cards",
@@ -43,7 +57,20 @@ const Echoes = (() => {
     sabotage_strength: 2, auto_stake: true, echo_to_owner: false,
     tie_rule: "owner_then_fizzle", final_cascade: true, lock_echo_slot: false,
     turn_order: "rotate", turn_pattern: "cycle", turn_structure: "fixed",
+    cpu_cycle: "round", pipeline_depth: 4, payload: false, sheet_distances: [2, 3], sheet_bonus_per_bit: 3,
   };
+  // Mirror echoes/config.py race_condition()
+  const RACE_CONFIG = { deck: RACE_DECK, payload: true, cpu_cycle: "turn", pipeline_depth: 6,
+                        lock_echo_slot: true, turn_order: "score" };
+
+  function makeSheets(cfg) {
+    const out = [];
+    for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) {
+      const d = bits(a ^ b);
+      if (cfg.sheet_distances.includes(d)) out.push({ inp: a, out: b, bonus: cfg.sheet_bonus_per_bit * d });
+    }
+    return out;
+  }
 
   // ---- RNG: seeded mulberry32 with a recorder for parity tests -------------
   function makeRng(seed) {
@@ -99,9 +126,16 @@ const Echoes = (() => {
       order: players.map((_, i) => i), tokens: players.map(() => cfg.turns_per_round),
       passed: players.map(() => false), gameOver: false, keepLog: opts.keepLog !== false,
       log: [`New game: ${numPlayers} players, seed ${seed}`],
-      stats: { echoes: 0, stolen: 0, fizzled: 0, actions: { play: 0, draw: 0, commit: 0, pass: 0 } },
+      stats: { echoes: 0, stolen: 0, fizzled: 0, active: 0, sheets: 0, actions: { play: 0, draw: 0, commit: 0, pass: 0 } },
       lastEvents: [],
+      data: [], registers: [], sheets: [], sheetDeck: [], decisions: [], ending: false,
     };
+    if (cfg.payload) {
+      for (const ct of deckSpec) for (let i = 0; i < ct.count; i++) s.data.push(ct.data ? ct.data[i] : 0);
+      s.sheetDeck = makeSheets(cfg);
+      rng.shuffle(s.sheetDeck);
+      for (let i = 0; i < numPlayers; i++) { const sh = s.sheetDeck.pop(); s.sheets.push(sh); s.registers.push(sh.inp); }
+    }
     return s;
   }
 
@@ -111,6 +145,10 @@ const Echoes = (() => {
   const mod = (a, n) => ((a % n) + n) % n;
 
   function current(s) {
+    if (s.decisions.length) return s.decisions[0][0];
+    return turnSeat(s);
+  }
+  function turnSeat(s) {
     const n = s.players.length;
     const t = s.turnInRound;
     let i = t % n;
@@ -128,6 +166,8 @@ const Echoes = (() => {
       pending: s.pending.slice(), order: s.order.slice(), tokens: s.tokens.slice(),
       passed: s.passed.slice(), log: [], keepLog: false, lastEvents: [],
       stats: { ...s.stats, actions: { ...s.stats.actions } },
+      registers: s.registers.slice(), sheets: s.sheets.slice(), sheetDeck: s.sheetDeck.slice(),
+      decisions: s.decisions.map((d) => d.slice()),
       rng: rngState,
     };
   }
@@ -151,6 +191,12 @@ const Echoes = (() => {
       if (i !== seat) { const n = p.hand.length; p.hand = hidden.slice(0, n); hidden = hidden.slice(n); }
     });
     d.deck = hidden;
+    d.sheets = d.sheets.map((sh, i) => {
+      if (i === seat || !sh) return sh;
+      const opts = []; for (let v = 0; v < 16; v++) if (v !== d.registers[i]) opts.push(v);
+      return { inp: sh.inp, out: rng.choice(opts), bonus: sh.bonus };
+    });
+    rng.shuffle(d.sheetDeck);
     d.rng = makeRng(rng.int(2 ** 31));
     return d;
   }
@@ -195,16 +241,24 @@ const Echoes = (() => {
     return out;
   }
 
+  function isLockedPosition(cfg, si, i) {
+    if (cfg.cpu_cycle === "turn") return si === 0 && i === 0;   // front of the program stack
+    return si === cfg.track_length;
+  }
   function openCards(s) {
     const out = [];
-    s.slots.forEach((slot, si) => slot.forEach((tc) => {
-      if (!(s.config.lock_echo_slot && si === L(s))) out.push(tc.card);
+    s.slots.forEach((slot, si) => slot.forEach((tc, i) => {
+      if (!(s.config.lock_echo_slot && isLockedPosition(s.config, si, i))) out.push(tc.card);
     }));
     return out;
   }
 
   function legalActions(s) {
     if (s.gameOver) return [];
+    if (s.decisions.length) {
+      const card = s.decisions[0][1];
+      return [{ kind: "execute", card, targets: [] }, { kind: "bank", card, targets: [] }];
+    }
     const cfg = s.config;
     const seat = current(s);
     const me = s.players[seat];
@@ -242,6 +296,9 @@ const Echoes = (() => {
   function validate(s, want) {
     const legal = legalActions(s);
     const key = (ts) => ts.slice().sort((a, b) => a - b).join(",");
+    if (want.kind === "execute" || want.kind === "bank") {
+      return legal.find((a) => a.kind === want.kind) || "No captured data to decide on.";
+    }
     if (want.kind === "play") {
       const name = s.table[want.card] && s.table[want.card].name;
       if (!s.players[current(s)].hand.includes(want.card)) return "That card is not in your hand.";
@@ -261,6 +318,7 @@ const Echoes = (() => {
       return `play ${cardName(s, a.card)}` + (t ? ` -> ${t}` : "");
     }
     if (a.kind === "commit") return "commit cubes on " + a.targets.map((c) => cardName(s, c)).join(", ");
+    if (a.kind === "execute" || a.kind === "bank") return `${a.kind} ${cardName(s, a.card)}`;
     return a.kind;
   }
 
@@ -301,8 +359,10 @@ const Echoes = (() => {
     const seat = current(s);
     const me = s.players[seat];
     s.lastEvents = [];
-    s.stats.actions[a.kind] += 1;
+    s.stats.actions[a.kind] = (s.stats.actions[a.kind] || 0) + 1;
     log(s, `R${s.round} ${seatChar(seat)}: ${describeAction(s, a)}`);
+    if (a.kind === "execute" || a.kind === "bank") { decide(s, a); return; }
+    if (s.decisions.length) throw new Error("a captured card must be executed or banked first");
     if (a.kind === "play") {
       const idx = me.hand.indexOf(a.card);
       if (idx < 0) throw new Error("card not in hand");
@@ -320,6 +380,7 @@ const Echoes = (() => {
       for (const t of a.targets) place(s, seat, t);
     } else if (a.kind !== "pass") throw new Error(`unknown action ${a.kind}`);
 
+    if (cfg.cpu_cycle === "turn") cpuTick(s, seat);
     if (cfg.turn_structure === "hold") { advanceHold(s, seat, a.kind !== "pass"); return; }
     s.turnInRound += 1;
     if (s.turnInRound >= cfg.turns_per_round * s.players.length) endRound(s);
@@ -331,15 +392,29 @@ const Echoes = (() => {
     else s.passed[seat] = true;
     if (s.players.every((_, i) => s.passed[i] || s.tokens[i] === 0)) { endRound(s); return; }
     s.turnInRound += 1;
-    while (s.tokens[current(s)] === 0 || s.passed[current(s)]) s.turnInRound += 1;
+    while (s.tokens[turnSeat(s)] === 0 || s.passed[turnSeat(s)]) s.turnInRound += 1;
+  }
+
+  function cpuTick(s, seat) {
+    resolveManipulations(s);
+    const q = s.slots[0];
+    if (q.length >= s.config.pipeline_depth) echoCard(s, q.shift(), seat);
   }
 
   function resolveManipulations(s) {
     const Ln = L(s);
+    const turnMode = s.config.cpu_cycle === "turn";
     for (const pm of s.pending) {
       const locs = pm.targets.map((t) => find(s, t));
       if (locs.some((l) => !l)) { log(s, `  ${cardName(s, pm.card)} fizzles (target gone)`); continue; }
-      if (pm.kind === "delay" || pm.kind === "rush") {
+      if ((pm.kind === "delay" || pm.kind === "rush") && turnMode) {
+        const q = s.slots[0];
+        const i = locs[0][1];
+        const j = pm.kind === "delay" ? Math.min(q.length - 1, i + 1) : Math.max(0, i - 1);
+        const tc = q.splice(i, 1)[0];
+        q.splice(j, 0, tc);
+        log(s, `  ${cardName(s, pm.card)}: ${cardName(s, pm.targets[0])} position ${i} -> ${j}`);
+      } else if (pm.kind === "delay" || pm.kind === "rush") {
         const [si, i] = locs[0];
         const ns = pm.kind === "delay" ? Math.max(0, si - 1) : Math.min(Ln, si + 1);
         if (ns !== si) { const tc = s.slots[si].splice(i, 1)[0]; s.slots[ns].push(tc); }
@@ -372,10 +447,16 @@ const Echoes = (() => {
 
   function echoLastSlot(s) {
     const Ln = L(s);
-    for (const tc of s.slots[Ln]) {
+    for (const tc of s.slots[Ln]) echoCard(s, tc, turnSeat(s));
+    s.slots[Ln] = [];
+  }
+
+  function echoCard(s, tc, active = null) {
+    {
       const ct = s.table[tc.card];
       const who = claimant(tc, s);
       s.stats.echoes += 1;
+      if (who !== null && who === active) s.stats.active += 1;
       if (who === null) { s.stats.fizzled += 1; log(s, `  ECHO ${cardName(s, tc.card)}: tied, fizzles`); }
       else {
         if (who !== tc.owner) s.stats.stolen += 1;
@@ -384,9 +465,37 @@ const Echoes = (() => {
       }
       tc.cubes.forEach((n, seat) => { s.players[seat].supply += n; });
       s.discard.push(tc.card);
-      if (who !== null) applyEffect(s, who, ct.echo);
+      if (who !== null) {
+        applyEffect(s, who, ct.echo);
+        if (s.config.payload) s.decisions.push([who, tc.card]);
+      }
     }
-    s.slots[Ln] = [];
+  }
+
+  function decide(s, a) {
+    const [seat, card] = s.decisions[0];
+    if (a.card !== card) throw new Error("decide on the oldest captured card first");
+    s.decisions.shift();
+    const who = seatChar(seat);
+    const d = s.data[card];
+    if (a.kind === "bank") {
+      s.players[seat].vp += bits(d);
+      log(s, `  ${who} banks ${hex(d)}: +${bits(d)} VP`);
+    } else {
+      const before = s.registers[seat];
+      s.registers[seat] ^= d;
+      log(s, `  ${who} executes ${hex(d)}: register ${hex(before)} -> ${hex(s.registers[seat])}`);
+      const sh = s.sheets[seat];
+      if (sh && s.registers[seat] === sh.out) {
+        s.players[seat].vp += sh.bonus;
+        s.stats.sheets += 1;
+        log(s, `  ${who} completes program ${hex(sh.inp)} -> ${hex(sh.out)}: +${sh.bonus} VP`);
+        const nw = s.sheetDeck.length ? s.sheetDeck.pop() : null;
+        s.sheets[seat] = nw;
+        if (nw) { s.registers[seat] = nw.inp; log(s, `  ${who} loads a new program: register -> ${hex(nw.inp)}`); }
+      }
+    }
+    if (s.ending && !s.decisions.length) finalize(s);
   }
 
   function shift(s) {
@@ -396,9 +505,7 @@ const Echoes = (() => {
 
   function endRound(s) {
     log(s, `-- End of round ${s.round} --`);
-    resolveManipulations(s);
-    echoLastSlot(s);
-    shift(s);
+    if (s.config.cpu_cycle === "round") { resolveManipulations(s); echoLastSlot(s); shift(s); }
     s.turnInRound = 0;
     s.startSeat = (s.startSeat + 1) % s.players.length;
     if (s.round >= s.config.rounds) endGame(s);
@@ -420,7 +527,10 @@ const Echoes = (() => {
   }
 
   function endGame(s) {
-    if (s.config.final_cascade) {
+    if (s.config.final_cascade && s.config.cpu_cycle === "turn") {
+      log(s, "-- Final cascade --");
+      while (s.slots[0].length) echoCard(s, s.slots[0].shift());
+    } else if (s.config.final_cascade) {
       log(s, "-- Final cascade --");
       for (let i = 0; i < L(s); i++) { echoLastSlot(s); shift(s); }
     } else {
@@ -430,6 +540,12 @@ const Echoes = (() => {
       }
       s.slots = Array.from({ length: L(s) + 1 }, () => []);
     }
+    if (s.decisions.length) { s.ending = true; return; }
+    finalize(s);
+  }
+
+  function finalize(s) {
+    s.ending = false;
     s.gameOver = true;
     log(s, "Final: " + s.players.map((p, i) => `${seatChar(i)} ${p.vp} VP`).join(", "));
   }
@@ -448,7 +564,23 @@ const Echoes = (() => {
     return rng.choice(acts.filter((a) => a.kind === k));
   }
 
-  const W = { cube: 0.6, card: 0.8, echo: 0.8, echo_cube: 0.6, echo_card: 0.7 };
+  const W = { cube: 0.6, card: 0.8, echo: 0.8, echo_cube: 0.6, echo_card: 0.7, sheet: 0.6 };
+  function sheetProgress(s, i, timeLeft) {
+    const sh = s.sheets[i];
+    if (!sh) return 0;
+    const start = Math.max(1, bits(sh.inp ^ sh.out));
+    const dist = bits(s.registers[i] ^ sh.out);
+    return W.sheet * sh.bonus * Math.max(0, (start - dist) / start) * Math.min(1, 2 * timeLeft);
+  }
+  function dataValue(s, i, d) {
+    const pips = bits(d);
+    const sh = s.sheets[i];
+    if (!sh) return pips;
+    const d0 = bits(s.registers[i] ^ sh.out), d1 = bits(s.registers[i] ^ d ^ sh.out);
+    if (d1 === 0) return Math.max(pips, sh.bonus);
+    if (d1 < d0) return Math.max(pips, W.sheet * sh.bonus * (d0 - d1) / Math.max(1, bits(sh.inp ^ sh.out)));
+    return pips;
+  }
   function evaluate(s, seat, previewManips = true) {
     if (s.gameOver) {
       const vps = s.players.map((p) => p.vp);
@@ -464,8 +596,14 @@ const Echoes = (() => {
       const who = claimant(tc, pv);
       if (who !== null) {
         const e = s.table[tc.card].echo;
-        value[who] += W.echo * (e.vp + W.echo_cube * e.cubes + W.echo_card * e.draw);
+        let v = e.vp + W.echo_cube * e.cubes + W.echo_card * e.draw;
+        if (cfg.payload) v += dataValue(s, who, s.data[tc.card]);
+        value[who] += W.echo * v;
       }
+    }
+    if (cfg.payload) {
+      s.players.forEach((_, i) => { value[i] += sheetProgress(s, i, timeLeft); });
+      for (const [who, card] of s.decisions) value[who] += dataValue(s, who, s.data[card]);
     }
     return value[seat] - Math.max(...value.filter((_, i) => i !== seat));
   }
@@ -532,8 +670,8 @@ const Echoes = (() => {
   }
 
   return {
-    DEFAULT_CONFIG, DEFAULT_DECK, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
-    makeRng, newGame, current, clone, trackCards, find, claimant, legalActions, validate,
+    DEFAULT_CONFIG, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
+    bits, hex, makeRng, newGame, current, turnSeat, clone, trackCards, find, claimant, legalActions, validate,
     step, winners, describeEffect, describeAction, cardName, seatChar, botMove, evaluate,
   };
 })();
