@@ -31,6 +31,11 @@ class GameConfig:
     turn_pattern: str = "cycle"       # "cycle" A B C D A B C D | "snake" A B C D D C B A
     turn_structure: str = "fixed"     # "fixed" turns | "hold": spend action tokens or pass; round ends
                                       #   when everyone with tokens has passed since the last action
+    # --- CPU cycle (Race Condition experiment) ---
+    cpu_cycle: str = "round"          # "round": track shifts at round end | "turn": the program stack is one
+                                      #   queue and its front card executes at the end of EVERY player turn
+    pipeline_depth: int = 4           # turn mode: the front card only executes while the stack holds >= this many
+                                      # (in turn mode, lock_echo_slot freezes locks on the front card)
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
 
     def __post_init__(self) -> None:
@@ -42,5 +47,7 @@ class GameConfig:
             raise ValueError(f"unknown turn_pattern {self.turn_pattern!r}")
         if self.turn_structure not in ("fixed", "hold"):
             raise ValueError(f"unknown turn_structure {self.turn_structure!r}")
+        if self.cpu_cycle not in ("round", "turn"):
+            raise ValueError(f"unknown cpu_cycle {self.cpu_cycle!r}")
         if self.track_length < 1:
             raise ValueError("track_length must be >= 1")

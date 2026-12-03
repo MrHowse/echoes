@@ -73,6 +73,12 @@ def _placements(cards: list[int], k: int) -> list[tuple[int, ...]]:
     return out
 
 
+def _is_locked_position(cfg, slot: int, index: int) -> bool:
+    if cfg.cpu_cycle == "turn":
+        return slot == 0 and index == 0      # the front of the program stack
+    return slot == cfg.track_length
+
+
 def legal_actions(state: GameState) -> list[Action]:
     if state.game_over:
         return []
@@ -82,8 +88,8 @@ def legal_actions(state: GameState) -> list[Action]:
     on_track = [tc.card for tc in state.track_cards()]
     L = cfg.track_length
     # Cards whose cubes may still change (the echo slot can be locked).
-    open_cards = [tc.card for s, slot in enumerate(state.slots) for tc in slot
-                  if not (cfg.lock_echo_slot and s == L)]
+    open_cards = [tc.card for s, slot in enumerate(state.slots) for i, tc in enumerate(slot)
+                  if not (cfg.lock_echo_slot and _is_locked_position(cfg, s, i))]
     actions: list[Action] = []
 
     seen_types: set[tuple[str, str]] = set()
@@ -206,6 +212,8 @@ def step(state: GameState, action: Action) -> None:
     elif action.kind != "pass":
         raise ValueError(f"unknown action {action.kind!r}")
 
+    if cfg.cpu_cycle == "turn":
+        _cpu_tick(state, seat)
     if cfg.turn_structure == "hold":
         _advance_hold(state, seat, acted=action.kind != "pass")
         return
@@ -232,16 +240,33 @@ def _advance_hold(state: GameState, seat: int, acted: bool) -> None:
         state.turn_in_round += 1
 
 
+def _cpu_tick(state: GameState, seat: int) -> None:
+    """Turn mode: manipulations resolve, then the front card executes if the
+    program stack is at least pipeline_depth long."""
+    resolve_manipulations(state)
+    queue = state.slots[0]
+    if len(queue) >= state.config.pipeline_depth:
+        _echo_card(state, queue.pop(0), active=seat)
+
+
 def resolve_manipulations(state: GameState) -> None:
     """Round-end step (a). Public so bots can preview its effect on a copy."""
     L = state.config.track_length
+    turn_mode = state.config.cpu_cycle == "turn"
     for pm in state.pending:
         locs = [state.find(t) for t in pm.targets]
         if any(loc is None for loc in locs):
             state.stats.manip_fizzled += 1
             _log(state, f"  {state.name(pm.card)} fizzles (target gone)")
             continue
-        if pm.kind in ("delay", "rush"):
+        if pm.kind in ("delay", "rush") and turn_mode:
+            # program stack: index 0 executes next; delay = one place later
+            q = state.slots[0]
+            _, i = locs[0]  # type: ignore[misc]
+            j = min(len(q) - 1, i + 1) if pm.kind == "delay" else max(0, i - 1)
+            q.insert(j, q.pop(i))
+            _log(state, f"  {state.name(pm.card)}: {state.name(pm.targets[0])} position {i} -> {j}")
+        elif pm.kind in ("delay", "rush"):
             s, i = locs[0]  # type: ignore[misc]
             new_s = max(0, s - 1) if pm.kind == "delay" else min(L, s + 1)
             if new_s != s:
@@ -272,26 +297,33 @@ def resolve_manipulations(state: GameState) -> None:
 def _echo_last_slot(state: GameState) -> None:
     L = state.config.track_length
     for tc in state.slots[L]:
-        ct = state.table[tc.card]
-        who = claimant(tc, state)
-        state.stats.echoes += 1
-        if who is None:
-            state.stats.fizzled += 1
-            _log(state, f"  ECHO {state.name(tc.card)}: tied, fizzles")
-        else:
-            if who != tc.owner:
-                state.stats.stolen += 1
-                state.stats.by_type[ct.name][2] += 1
-            state.stats.by_type[ct.name][1] += ct.echo.vp
-            _log(state, f"  ECHO {state.name(tc.card)} -> {chr(65 + who)}"
-                        f"{' (stolen from ' + chr(65 + tc.owner) + ')' if who != tc.owner else ''}: {ct.echo.describe()}")
-        # Cubes go home before the effect, so echoed cubes are usable next round.
-        for seat, n in enumerate(tc.cubes):
-            state.players[seat].supply += n
-        state.discard.append(tc.card)
-        if who is not None:
-            _apply_effect(state, who, ct.echo)
+        _echo_card(state, tc, active=state.current)
     state.slots[L] = []
+
+
+def _echo_card(state: GameState, tc: TrackCard, active: int | None = None) -> None:
+    """Resolve one card's echo (the card has already left the track)."""
+    ct = state.table[tc.card]
+    who = claimant(tc, state)
+    state.stats.echoes += 1
+    if who is not None and who == active:
+        state.stats.active_captures += 1
+    if who is None:
+        state.stats.fizzled += 1
+        _log(state, f"  ECHO {state.name(tc.card)}: tied, fizzles")
+    else:
+        if who != tc.owner:
+            state.stats.stolen += 1
+            state.stats.by_type[ct.name][2] += 1
+        state.stats.by_type[ct.name][1] += ct.echo.vp
+        _log(state, f"  ECHO {state.name(tc.card)} -> {chr(65 + who)}"
+                    f"{' (stolen from ' + chr(65 + tc.owner) + ')' if who != tc.owner else ''}: {ct.echo.describe()}")
+    # Cubes go home before the effect, so echoed cubes are usable next round.
+    for seat, n in enumerate(tc.cubes):
+        state.players[seat].supply += n
+    state.discard.append(tc.card)
+    if who is not None:
+        _apply_effect(state, who, ct.echo)
 
 
 def _shift(state: GameState) -> None:
@@ -303,9 +335,10 @@ def _shift(state: GameState) -> None:
 
 def _end_round(state: GameState) -> None:
     _log(state, f"-- End of round {state.round} --")
-    resolve_manipulations(state)
-    _echo_last_slot(state)
-    _shift(state)
+    if state.config.cpu_cycle == "round":
+        resolve_manipulations(state)
+        _echo_last_slot(state)
+        _shift(state)
     state.turn_in_round = 0
     state.start_seat = (state.start_seat + 1) % state.num_players
     if state.round >= state.config.rounds:
@@ -332,7 +365,11 @@ def _start_round(state: GameState) -> None:
 
 def _end_game(state: GameState) -> None:
     L = state.config.track_length
-    if state.config.final_cascade:
+    if state.config.final_cascade and state.config.cpu_cycle == "turn":
+        _log(state, "-- Final cascade --")
+        while state.slots[0]:
+            _echo_card(state, state.slots[0].pop(0))
+    elif state.config.final_cascade:
         _log(state, "-- Final cascade --")
         for _ in range(L):
             _echo_last_slot(state)

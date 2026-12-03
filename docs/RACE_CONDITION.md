@@ -1,0 +1,63 @@
+# Race Condition — design v1 (draft for decision)
+
+Theme reskin of Contested Echoes, from the user's "CPU Viruses" concept (4 Dec 2026).
+Commercial hobby game first; teaching computational thinking is a bonus, never a tax.
+
+## One-line pitch
+Rival viruses race to hijack a CPU: load instructions into a shared program stack,
+lock the data you need, and make it execute on your terms.
+
+## Theme map (engine term -> table term)
+| Engine | Race Condition | Physical |
+|---|---|---|
+| Track | **Program stack**, front card = next to execute | Row of cards, CPU board at the front |
+| Echo | **Execute**: the front card runs once per player turn | Card leaves the stack |
+| Cubes | **Locks** (threads) | Cubes in virus colours |
+| Claimant | **Lock holder**: most locks captures the data | |
+| Delay / Rush / Swap / Sabotage | `NOP` / `JMP` / `XCHG` / `KILL` | Instruction half of a card |
+| Rally | `LOCK` (place 2 locks) | |
+| Draw | `FETCH` | |
+| Score order | **Scheduler**: the process with the least progress acts last ("aging" prevents starvation) | Read off the score track |
+
+## Card anatomy (two halves, as now)
+- **Instruction** (top): what happens when you load the card. Small, immediate, yours.
+- **Data** (bottom): a 4-bit pattern, i.e. one hex digit, drawn as four pips (8 4 2 1)
+  with the hex value printed beside it. This is what the lock holder captures.
+
+## Virus board and program sheets (the secret payload)
+- Each virus has a **register**: four two-sided bit tiles (8 4 2 1), hex value printed
+  under each combination. Public. It starts at the input printed on your first sheet.
+- You hold one secret **program sheet**: `INPUT 0x3 -> OUTPUT 0xA` (0011 -> 1010).
+- When you capture a data card, choose:
+  - **Execute it**: flip your register's tiles wherever the card has a lit pip (XOR,
+    without saying XOR). Keep the card face down in your heap.
+  - **Bank it**: score points equal to its pips.
+- When your register equals your sheet's output: reveal the sheet, score its bonus,
+  draw a new sheet. Its INPUT is ignored; you carry on from your current register.
+- Final score = banked points + completed sheet bonuses. Most points wins.
+
+Why this shape:
+- It is the user's "take a particular input and turn it into a certain output".
+- Registers are public, targets secret: you can see where everyone *is*, not where
+  they are *going*. Light deduction, not Cluedo.
+- Flipping lit tiles needs no arithmetic. Hex and binary are on the cards for
+  those who want to learn them.
+- Quick maths (mostly single-pip deck): about 2 executed cards finish a sheet,
+  about half of all cards help any given player at the start, so roughly 2 sheets
+  per player per game at 4p. To be confirmed by simulation.
+
+## CPU cycle (user decision: the front card executes every player turn)
+At the end of each turn, pending instructions resolve, then if the stack holds at
+least *pipeline depth* cards, the front card executes and its lock holder captures it.
+Simulation of this against the round-based version is in progress; see below.
+
+## Deliberately left out of v1
+- Operand cards (a second card sets JMP's distance). Good idea, but a third use per
+  card is heavy for v1. Candidate for v2.
+- Attacks on other registers (e.g. an instruction that flips an opponent's bit).
+- 8-bit registers (two hex digits). Would lengthen sheets; try if 4-bit is too quick.
+
+## Open questions
+- Pipeline depth and whether locks freeze on the front card (simulation).
+- Sheet bonus values versus banked pips (simulation once implemented).
+- Tie problem: payload bonuses should add score variance; verify.

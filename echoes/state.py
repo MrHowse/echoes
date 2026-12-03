@@ -45,12 +45,13 @@ class Stats:
     stolen: int = 0            # echo paid someone other than the owner
     fizzled: int = 0           # tied with owner absent -> nobody paid
     manip_fizzled: int = 0     # manipulation whose target had already left
+    active_captures: int = 0   # echo paid the player whose turn triggered it
     actions: dict[str, int] = field(default_factory=lambda: {"play": 0, "draw": 0, "commit": 0, "pass": 0})
     # per card type: [times played, echo VP paid out, times stolen]
     by_type: dict[str, list[int]] = field(default_factory=dict)
 
     def clone(self) -> Stats:
-        return Stats(self.echoes, self.stolen, self.fizzled, self.manip_fizzled,
+        return Stats(self.echoes, self.stolen, self.fizzled, self.manip_fizzled, self.active_captures,
                      dict(self.actions), {k: list(v) for k, v in self.by_type.items()})
 
 

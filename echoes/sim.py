@@ -32,7 +32,7 @@ def _play_one(job: tuple) -> dict:
     st = state.stats
     return dict(lineup=lineup, winners=winners(state), vps=[p.vp for p in state.players],
                 echoes=st.echoes, stolen=st.stolen, fizzled=st.fizzled,
-                manip_fizzled=st.manip_fizzled, actions=dict(st.actions),
+                manip_fizzled=st.manip_fizzled, active_captures=st.active_captures, actions=dict(st.actions),
                 by_type={k: list(v) for k, v in st.by_type.items()})
 
 
@@ -56,10 +56,11 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
     bot_seats: dict[str, int] = {}
     scores: list[int] = []
     margins: list[int] = []
-    echoes = stolen = fizzled = manip_fizzled = 0
+    echoes = stolen = fizzled = manip_fizzled = active = 0
     actions = {"play": 0, "draw": 0, "commit": 0, "pass": 0}
     by_type: dict[str, list[int]] = {}
     for res in results:
+        active += res["active_captures"]
         lineup, w = res["lineup"], res["winners"]
         for i in w:
             seat_wins[i] += 1 / len(w)
@@ -82,7 +83,7 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
     return dict(
         n=num_players, games=games, seat_wins=seat_wins, bot_wins=bot_wins, bot_seats=bot_seats,
         scores=scores, margins=margins, echoes=echoes, stolen=stolen, fizzled=fizzled,
-        manip_fizzled=manip_fizzled, actions=actions, by_type=by_type,
+        manip_fizzled=manip_fizzled, active_captures=active, actions=actions, by_type=by_type,
     )
 
 

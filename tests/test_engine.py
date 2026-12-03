@@ -177,3 +177,31 @@ def test_hold_round_ends_when_all_pass_and_reopens_after_action():
     step(s, Action("pass"))          # A passes
     step(s, Action("pass"))          # B passes (still has a token)
     assert s.round == 2              # everyone passed since B's action
+
+
+@pytest.mark.parametrize("variant", [
+    dict(cpu_cycle="turn", pipeline_depth=3), dict(cpu_cycle="turn", pipeline_depth=5, lock_echo_slot=True),
+    dict(cpu_cycle="turn", final_cascade=False), dict(cpu_cycle="turn", turn_order="score"),
+])
+def test_turn_cpu_completes_and_conserves(variant):
+    cfg = replace(GameConfig(), **variant)
+    for g in range(10):
+        s = _play_out(cfg, n=2 + g % 4, seed=g)
+        assert s.game_over
+        for i in range(s.num_players):
+            assert cubes_of(s, i) == cfg.cube_cap
+        assert total_cards(s) == len(s.table)
+
+
+def test_turn_cpu_executes_front_card_each_turn():
+    cfg = replace(GameConfig(), cpu_cycle="turn", pipeline_depth=2)
+    s = new_game(2, cfg, seed=0)
+    first, second = [c for c in s.deck if s.table[c].kind == "plain"][:2]
+    s.deck.remove(first); s.deck.remove(second)
+    s.players[0].hand.append(first)
+    s.players[1].hand.append(second)
+    step(s, Action("play", first))                # stack: [first] (below depth)
+    assert [tc.card for tc in s.slots[0]] == [first]
+    step(s, Action("play", second))               # stack reaches depth 2 -> front executes
+    assert [tc.card for tc in s.slots[0]] == [second]
+    assert s.stats.echoes == 1
