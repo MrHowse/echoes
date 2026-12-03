@@ -18,7 +18,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import fields, replace
 
 from .bots import make_bot, play_game
-from .config import GameConfig
+from .config import GameConfig, race_condition
 from .engine import winners
 from .state import new_game
 
@@ -32,7 +32,8 @@ def _play_one(job: tuple) -> dict:
     st = state.stats
     return dict(lineup=lineup, winners=winners(state), vps=[p.vp for p in state.players],
                 echoes=st.echoes, stolen=st.stolen, fizzled=st.fizzled,
-                manip_fizzled=st.manip_fizzled, active_captures=st.active_captures, actions=dict(st.actions),
+                manip_fizzled=st.manip_fizzled, active_captures=st.active_captures, sheets=st.sheets,
+                actions=dict(st.actions),
                 by_type={k: list(v) for k, v in st.by_type.items()})
 
 
@@ -59,8 +60,10 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
     echoes = stolen = fizzled = manip_fizzled = active = 0
     actions = {"play": 0, "draw": 0, "commit": 0, "pass": 0}
     by_type: dict[str, list[int]] = {}
+    sheets = 0
     for res in results:
         active += res["active_captures"]
+        sheets += res["sheets"]
         lineup, w = res["lineup"], res["winners"]
         for i in w:
             seat_wins[i] += 1 / len(w)
@@ -75,7 +78,7 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
         fizzled += res["fizzled"]
         manip_fizzled += res["manip_fizzled"]
         for k, v in res["actions"].items():
-            actions[k] += v
+            actions[k] = actions.get(k, 0) + v
         for k, v in res["by_type"].items():
             acc = by_type.setdefault(k, [0, 0, 0])
             for j in range(3):
@@ -83,7 +86,7 @@ def run(num_players: int, games: int, seats: list[str], config: GameConfig, seed
     return dict(
         n=num_players, games=games, seat_wins=seat_wins, bot_wins=bot_wins, bot_seats=bot_seats,
         scores=scores, margins=margins, echoes=echoes, stolen=stolen, fizzled=fizzled,
-        manip_fizzled=manip_fizzled, active_captures=active, actions=actions, by_type=by_type,
+        manip_fizzled=manip_fizzled, active_captures=active, sheets=sheets, actions=actions, by_type=by_type,
     )
 
 
@@ -103,6 +106,10 @@ def report(r: dict) -> str:
     out.append(f"Echoes per game {r['echoes'] / g:.1f}: stolen {100 * r['stolen'] / e:.1f}%, "
                f"fizzled {100 * r['fizzled'] / e:.1f}%;  manipulations fizzled {r['manip_fizzled'] / g:.2f}/game")
     total = max(sum(r["actions"].values()), 1)
+    if r["sheets"] or "execute" in r["actions"]:
+        ex, bk = r["actions"].get("execute", 0), r["actions"].get("bank", 0)
+        out.append(f"Payload: {r['sheets'] / (g * n):.2f} sheets per player per game; "
+                   f"captures executed {100 * ex / max(ex + bk, 1):.0f}%, banked {100 * bk / max(ex + bk, 1):.0f}%")
     out.append("Action mix:   " + "  ".join(f"{k} {100 * v / total:.0f}%" for k, v in r["actions"].items() if v))
     out.append("Card type     played/game  echo VP/play  stolen%")
     for k, (played, evp, st) in r["by_type"].items():
@@ -130,10 +137,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--workers", type=int, default=None, help="parallel processes (default: all cores)")
     ap.add_argument("--echo-to-owner", action="store_true", help="pure-A variant: echoes always pay the owner")
+    ap.add_argument("--race", action="store_true", help="use the Race Condition preset")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="override a GameConfig field")
     args = ap.parse_args(argv)
 
-    config = replace(GameConfig(), **parse_overrides(args.set))
+    config = replace(race_condition() if args.race else GameConfig(), **parse_overrides(args.set))
     if args.echo_to_owner:
         config = replace(config, echo_to_owner=True)
     for n in (int(x) for x in args.players.split(",")):

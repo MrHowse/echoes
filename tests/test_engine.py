@@ -205,3 +205,60 @@ def test_turn_cpu_executes_front_card_each_turn():
     step(s, Action("play", second))               # stack reaches depth 2 -> front executes
     assert [tc.card for tc in s.slots[0]] == [second]
     assert s.stats.echoes == 1
+
+
+# ---- Race Condition payload ----------------------------------------------
+
+from echoes.config import race_condition  # noqa: E402
+from echoes.state import Sheet  # noqa: E402
+
+
+def test_race_games_complete_and_conserve():
+    for g in range(12):
+        n = 2 + g % 4
+        cfg = race_condition()
+        s = _play_out(cfg, n=n, seed=g)
+        assert s.game_over and not s.decisions and not s.ending
+        assert total_cards(s) == len(s.table)
+        for i in range(n):
+            assert cubes_of(s, i) == cfg.cube_cap
+
+
+def test_capture_waits_for_execute_or_bank():
+    cfg = race_condition(pipeline_depth=1, turn_order="rotate")
+    s = new_game(2, cfg, seed=0)
+    card = next(c for c in s.deck if s.table[c].kind == "plain")
+    s.deck.remove(card)
+    s.players[0].hand.append(card)
+    step(s, Action("play", card))           # depth 1: executes at once, A holds the lock
+    assert s.decisions == [(0, card)]
+    assert s.current == 0                    # A must decide before B plays
+    assert {a.kind for a in legal_actions(s)} == {"execute", "bank"}
+    vp = s.players[0].vp
+    step(s, Action("bank", card))
+    assert s.players[0].vp == vp + bin(s.data[card]).count("1")
+    assert s.current == 1
+
+
+def test_execute_flips_register_and_completes_sheet():
+    cfg = race_condition(pipeline_depth=1, turn_order="rotate")
+    s = new_game(2, cfg, seed=0)
+    card = next(c for c in s.deck if s.table[c].kind == "plain")
+    s.deck.remove(card)
+    s.players[0].hand.append(card)
+    s.registers[0] = 0
+    s.sheets[0] = Sheet(0, s.data[card], 9)  # this card's data is exactly the missing bits
+    vp = s.players[0].vp
+    step(s, Action("play", card))
+    step(s, Action("execute", card))
+    assert s.players[0].vp == vp + 9 + s.table[card].now.vp
+    assert s.stats.sheets == 1
+    assert s.sheets[0] is not None and s.registers[0] == s.sheets[0].inp   # next sheet loaded
+
+
+def test_determinize_hides_opponent_sheet_outputs_only():
+    s = new_game(4, race_condition(), seed=2)
+    d = s.determinize(0, random.Random(1))
+    assert d.sheets[0] == s.sheets[0]
+    assert d.registers == s.registers
+    assert all(d.sheets[i].inp == s.sheets[i].inp for i in range(1, 4))

@@ -22,13 +22,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import combinations, combinations_with_replacement
 
-from .cards import MANIPULATIONS, TARGETS_NEEDED, Effect
+from .cards import MANIPULATIONS, TARGETS_NEEDED, Effect, bits
 from .state import GameState, Pending, TrackCard
 
 
 @dataclass(frozen=True)
 class Action:
-    kind: str                       # "play" | "draw" | "commit" | "pass"
+    kind: str                       # "play" | "draw" | "commit" | "pass" | "execute" | "bank"
     card: int | None = None         # card played (kind == "play")
     targets: tuple[int, ...] = ()   # card ids: manipulation targets, or cube placements
 
@@ -39,6 +39,9 @@ class Action:
             return f"play {state.name(self.card)}" + (f" -> {t}" if t else "")
         if self.kind == "commit":
             return "commit cubes on " + ", ".join(state.name(c) for c in self.targets)
+        if self.kind in ("execute", "bank"):
+            assert self.card is not None
+            return f"{self.kind} {state.name(self.card)}"
         return self.kind
 
 
@@ -82,6 +85,9 @@ def _is_locked_position(cfg, slot: int, index: int) -> bool:
 def legal_actions(state: GameState) -> list[Action]:
     if state.game_over:
         return []
+    if state.decisions:
+        seat, card = state.decisions[0]
+        return [Action("execute", card), Action("bank", card)]
     cfg = state.config
     seat = state.current
     me = state.players[seat]
@@ -180,8 +186,12 @@ def step(state: GameState, action: Action) -> None:
     cfg = state.config
     seat = state.current
     me = state.players[seat]
-    state.stats.actions[action.kind] += 1
+    state.stats.actions[action.kind] = state.stats.actions.get(action.kind, 0) + 1
     _log(state, f"R{state.round} {chr(65 + seat)}: {action.describe(state)}")
+    if action.kind in ("execute", "bank"):
+        _decide(state, action)
+        return
+    assert not state.decisions, "a captured card must be executed or banked first"
 
     if action.kind == "play":
         card = action.card
@@ -236,7 +246,7 @@ def _advance_hold(state: GameState, seat: int, acted: bool) -> None:
         _end_round(state)
         return
     state.turn_in_round += 1
-    while state.tokens[state.current] == 0 or state.passed[state.current]:
+    while state.tokens[state.turn_seat] == 0 or state.passed[state.turn_seat]:
         state.turn_in_round += 1
 
 
@@ -297,7 +307,7 @@ def resolve_manipulations(state: GameState) -> None:
 def _echo_last_slot(state: GameState) -> None:
     L = state.config.track_length
     for tc in state.slots[L]:
-        _echo_card(state, tc, active=state.current)
+        _echo_card(state, tc, active=state.turn_seat)
     state.slots[L] = []
 
 
@@ -324,6 +334,37 @@ def _echo_card(state: GameState, tc: TrackCard, active: int | None = None) -> No
     state.discard.append(tc.card)
     if who is not None:
         _apply_effect(state, who, ct.echo)
+        if state.config.payload:
+            state.decisions.append((who, tc.card))
+
+
+def _decide(state: GameState, action: Action) -> None:
+    """Resolve the oldest captured card: execute it (flip register bits) or
+    bank it (score its pips)."""
+    seat, card = state.decisions[0]
+    assert action.card == card, "decide on the oldest captured card first"
+    state.decisions.pop(0)
+    who = chr(65 + seat)
+    d = state.data[card]
+    if action.kind == "bank":
+        state.players[seat].vp += bits(d)
+        _log(state, f"  {who} banks {d:X}: +{bits(d)} VP")
+    else:
+        before = state.registers[seat]
+        state.registers[seat] ^= d
+        _log(state, f"  {who} executes {d:X}: register {before:X} -> {state.registers[seat]:X}")
+        sh = state.sheets[seat]
+        if sh is not None and state.registers[seat] == sh.out:
+            state.players[seat].vp += sh.bonus
+            state.stats.sheets += 1
+            _log(state, f"  {who} completes program {sh.inp:X} -> {sh.out:X}: +{sh.bonus} VP")
+            new = state.sheet_deck.pop() if state.sheet_deck else None
+            state.sheets[seat] = new
+            if new is not None:
+                state.registers[seat] = new.inp
+                _log(state, f"  {who} loads a new program: register -> {new.inp:X}")
+    if state.ending and not state.decisions:
+        _finalize(state)
 
 
 def _shift(state: GameState) -> None:
@@ -380,6 +421,14 @@ def _end_game(state: GameState) -> None:
                 state.players[seat].supply += n
             state.discard.append(tc.card)
         state.slots = [[] for _ in range(L + 1)]
+    if state.decisions:
+        state.ending = True     # players still decide on the cascade's captures
+        return
+    _finalize(state)
+
+
+def _finalize(state: GameState) -> None:
+    state.ending = False
     state.game_over = True
     _log(state, "Final: " + ", ".join(f"{chr(65 + i)} {p.vp} VP" for i, p in enumerate(state.players)))
 

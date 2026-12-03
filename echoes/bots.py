@@ -6,6 +6,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
+from .cards import bits
 from .engine import Action, claimant, legal_actions, resolve_manipulations, step
 from .state import GameState
 
@@ -36,6 +37,7 @@ class Weights:
     echo: float = 0.8        # share of an echo's value credited to its current claimant
     echo_cube: float = 0.6   # VP-equivalent of a cube gained by an echo
     echo_card: float = 0.7   # VP-equivalent of a card drawn by an echo
+    sheet: float = 0.6       # share of a sheet's bonus credited per fraction of distance closed
 
 
 class GreedyBot(Bot):
@@ -80,9 +82,43 @@ class GreedyBot(Bot):
             who = claimant(tc, preview)
             if who is not None:
                 e = state.table[tc.card].echo
-                value[who] += self.w.echo * (e.vp + self.w.echo_cube * e.cubes + self.w.echo_card * e.draw)
+                v = e.vp + self.w.echo_cube * e.cubes + self.w.echo_card * e.draw
+                if cfg.payload:
+                    v += self.data_value(state, who, state.data[tc.card])
+                value[who] += self.w.echo * v
+        if cfg.payload:
+            for i in range(state.num_players):
+                value[i] += self.sheet_progress(state, i, time_left)
+            for who, card in state.decisions:      # captured, not yet decided
+                value[who] += self.data_value(state, who, state.data[card])
         others = max(v for i, v in enumerate(value) if i != seat)
         return value[seat] - others
+
+    def sheet_progress(self, state: GameState, i: int, time_left: float) -> float:
+        """Partial credit for being close to completing the current sheet."""
+        sh = state.sheets[i]
+        if sh is None:
+            return 0.0
+        start = max(1, bits(sh.inp ^ sh.out))
+        dist = bits(state.registers[i] ^ sh.out)
+        closed = max(0.0, (start - dist) / start)
+        return self.w.sheet * sh.bonus * closed * min(1.0, 2 * time_left)
+
+    def data_value(self, state: GameState, i: int, d: int) -> float:
+        """What a captured data pattern is worth to seat i: its pips if banked,
+        or the sheet progress it buys if executed, whichever is more."""
+        pips = bits(d)
+        sh = state.sheets[i]
+        if sh is None:
+            return pips
+        d0 = bits(state.registers[i] ^ sh.out)
+        d1 = bits(state.registers[i] ^ d ^ sh.out)
+        if d1 == 0:
+            return max(pips, sh.bonus)
+        if d1 < d0:
+            start = max(1, bits(sh.inp ^ sh.out))
+            return max(pips, self.w.sheet * sh.bonus * (d0 - d1) / start)
+        return pips
 
 
 def random_action(state: GameState, rng: random.Random) -> Action:

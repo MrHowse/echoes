@@ -49,6 +49,8 @@ class CardType:
     now: Effect
     echo: Effect
     count: int
+    # Race Condition: one 4-bit data pattern per copy (bits 8 4 2 1). Empty = no data.
+    data: tuple[int, ...] = ()
 
     def describe(self) -> str:
         extra = {
@@ -75,11 +77,45 @@ DEFAULT_DECK: tuple[CardType, ...] = (
 )
 
 
+# Race Condition deck: instruction on top (NOW), 4-bit data on the bottom.
+# ECHO effects are empty: what executes is the data, captured by the lock holder.
+# Mostly single-bit data so most cards fix exactly one bit; DATA cards are 3-bit plums.
+RACE_DECK: tuple[CardType, ...] = (
+    CardType("ADD", "plain", Effect(vp=1), Effect(), 8, (1, 2, 4, 8, 1, 2, 4, 8)),
+    CardType("FORK", "plain", Effect(cubes=1), Effect(), 6, (1, 2, 4, 8, 3, 12)),
+    CardType("FETCH", "plain", Effect(draw=1), Effect(), 6, (8, 4, 2, 1, 5, 10)),
+    CardType("LOCK", "rally", Effect(), Effect(), 5, (1, 2, 4, 8, 6)),
+    CardType("NOP", "delay", Effect(), Effect(), 4, (1, 2, 4, 8)),
+    CardType("JMP", "rush", Effect(), Effect(), 4, (8, 4, 2, 1)),
+    CardType("XCHG", "swap", Effect(), Effect(), 3, (9, 6, 3)),
+    CardType("KILL", "sabotage", Effect(), Effect(), 4, (1, 2, 4, 8)),
+    CardType("DATA", "plain", Effect(), Effect(), 4, (7, 11, 13, 14)),
+)
+
+
 def build_card_table(deck: tuple[CardType, ...]) -> list[CardType]:
     """Expand a deck spec into a list indexed by physical card id."""
     table: list[CardType] = []
     for ct in deck:
         if ct.kind not in KINDS:
             raise ValueError(f"unknown card kind {ct.kind!r}")
+        if ct.data and len(ct.data) != ct.count:
+            raise ValueError(f"{ct.name}: needs one data pattern per copy")
         table.extend([ct] * ct.count)
     return table
+
+
+def build_data(deck: tuple[CardType, ...]) -> list[int]:
+    """Data pattern per physical card id (0 = none)."""
+    out: list[int] = []
+    for ct in deck:
+        out.extend(ct.data if ct.data else (0,) * ct.count)
+    return out
+
+
+def bits(x: int) -> int:
+    return bin(x).count("1")
+
+
+def hexbits(x: int) -> str:
+    return f"{x:X}({x:04b})"

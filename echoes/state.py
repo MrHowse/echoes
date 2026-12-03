@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 
-from .cards import CardType, build_card_table
+from .cards import CardType, bits, build_card_table, build_data
 from .config import GameConfig
 
 
@@ -39,6 +39,14 @@ class Pending:
     targets: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class Sheet:
+    """A secret program sheet: turn INPUT into OUTPUT for the bonus."""
+    inp: int
+    out: int
+    bonus: int
+
+
 @dataclass
 class Stats:
     echoes: int = 0
@@ -46,13 +54,14 @@ class Stats:
     fizzled: int = 0           # tied with owner absent -> nobody paid
     manip_fizzled: int = 0     # manipulation whose target had already left
     active_captures: int = 0   # echo paid the player whose turn triggered it
+    sheets: int = 0            # program sheets completed
     actions: dict[str, int] = field(default_factory=lambda: {"play": 0, "draw": 0, "commit": 0, "pass": 0})
     # per card type: [times played, echo VP paid out, times stolen]
     by_type: dict[str, list[int]] = field(default_factory=dict)
 
     def clone(self) -> Stats:
         return Stats(self.echoes, self.stolen, self.fizzled, self.manip_fizzled, self.active_captures,
-                     dict(self.actions), {k: list(v) for k, v in self.by_type.items()})
+                     self.sheets, dict(self.actions), {k: list(v) for k, v in self.by_type.items()})
 
 
 @dataclass
@@ -71,6 +80,13 @@ class GameState:
     order: list[int] = field(default_factory=list)    # seat order this round
     tokens: list[int] = field(default_factory=list)   # actions left this round ("hold" structure)
     passed: list[bool] = field(default_factory=list)  # passed since the last action ("hold")
+    # --- Race Condition payload ---
+    data: list[int] = field(default_factory=list)            # card id -> 4-bit data
+    registers: list[int] = field(default_factory=list)       # public, per seat
+    sheets: list[Sheet | None] = field(default_factory=list) # secret, per seat
+    sheet_deck: list[Sheet] = field(default_factory=list)
+    decisions: list[tuple[int, int]] = field(default_factory=list)  # (seat, card) awaiting execute/bank
+    ending: bool = False                                     # game ended, decisions still to resolve
     game_over: bool = False
     log: list[str] = field(default_factory=list)
     stats: Stats = field(default_factory=Stats)
@@ -82,6 +98,13 @@ class GameState:
 
     @property
     def current(self) -> int:
+        """Who must act now: a player deciding on captured data, else the turn player."""
+        if self.decisions:
+            return self.decisions[0][0]
+        return self.turn_seat
+
+    @property
+    def turn_seat(self) -> int:
         n = self.num_players
         t = self.turn_in_round
         i = t % n
@@ -107,6 +130,12 @@ class GameState:
             order=list(self.order),
             tokens=list(self.tokens),
             passed=list(self.passed),
+            data=self.data,
+            registers=list(self.registers),
+            sheets=list(self.sheets),
+            sheet_deck=list(self.sheet_deck),
+            decisions=list(self.decisions),
+            ending=self.ending,
             game_over=self.game_over,
             log=list(self.log) if keep_log else [],
             stats=self.stats.clone(),
@@ -144,6 +173,12 @@ class GameState:
                 n = len(p.hand)
                 p.hand, hidden = hidden[:n], hidden[n:]
         s.deck = hidden
+        # Opponents' sheet OUTPUTs are secret: guess one that isn't already reached.
+        for i, sh in enumerate(s.sheets):
+            if i != seat and sh is not None:
+                out = rng.choice([v for v in range(16) if v != s.registers[i]])
+                s.sheets[i] = Sheet(sh.inp, out, sh.bonus)
+        rng.shuffle(s.sheet_deck)
         s.rng = random.Random(rng.random())
         return s
 
@@ -167,6 +202,15 @@ def new_game(num_players: int, config: GameConfig | None = None, seed: int | Non
         slots=[[] for _ in range(config.track_length + 1)], pending=[], rng=rng,
         keep_log=keep_log,
     )
+    if config.payload:
+        state.data = build_data(config.deck)
+        sheets = make_sheets(config)
+        rng.shuffle(sheets)
+        state.sheet_deck = sheets
+        for _ in range(num_players):
+            sh = state.sheet_deck.pop()
+            state.sheets.append(sh)
+            state.registers.append(sh.inp)
     state.order = list(range(num_players))
     state.tokens = [config.turns_per_round] * num_players
     state.passed = [False] * num_players
@@ -174,3 +218,15 @@ def new_game(num_players: int, config: GameConfig | None = None, seed: int | Non
         state.stats.by_type[ct.name] = [0, 0, 0]
     state.log.append(f"New game: {num_players} players, seed {seed}")
     return state
+
+
+def make_sheets(config: GameConfig) -> list[Sheet]:
+    """One sheet per (input, output) pair at an allowed distance, sorted so the
+    list is deterministic before shuffling."""
+    out = []
+    for a in range(16):
+        for b in range(16):
+            d = bits(a ^ b)
+            if d in config.sheet_distances:
+                out.append(Sheet(a, b, config.sheet_bonus_per_bit * d))
+    return out

@@ -16,7 +16,7 @@ import statistics
 import time
 from dataclasses import replace
 
-from .config import GameConfig
+from .config import GameConfig, race_condition
 from .sim import run
 
 VARIANTS: dict[str, dict] = {
@@ -40,9 +40,21 @@ EVEN_ROUNDS = {2: dict(rounds=6), 3: dict(rounds=6), 4: dict(rounds=4, turns_per
                5: dict(rounds=5, turns_per_round=2)}
 
 
+RACE_VARIANTS: dict[str, dict] = {
+    "race": {},
+    "race_bonus4": dict(sheet_bonus_per_bit=4),
+    "race_bonus5": dict(sheet_bonus_per_bit=5),
+    "race_depth5": dict(pipeline_depth=5),
+    "race_dist12": dict(sheet_distances=(1, 2)),
+    "race_dist12_b4": dict(sheet_distances=(1, 2), sheet_bonus_per_bit=4),
+}
+
+
 def config_for(name: str, n: int) -> GameConfig:
     if name == "even_rounds":
         return replace(GameConfig(), **EVEN_ROUNDS[n])
+    if name in RACE_VARIANTS:
+        return race_condition(**RACE_VARIANTS[name])
     return replace(GameConfig(), **VARIANTS[name])
 
 
@@ -69,6 +81,8 @@ def main(argv: list[str] | None = None) -> None:
             ties = 100 * sum(m == 0 for m in r["margins"]) / g
             selfc = 100 * r["active_captures"] / max(r["echoes"], 1)
             seats = " ".join(f"{w:4.0f}" for w in wins)
+            if r["sheets"]:
+                seats += f"  sh/p {r['sheets'] / (g * n):.1f}"
             print(f"{name:<16}{n:>2}  {seats:<34}{skew:6.1f}{stolen:8.1f}{statistics.mean(r['scores']):6.1f}"
                   f"{ties:7.1f}{selfc:7.1f}{time.perf_counter() - t0:6.0f}", flush=True)
 

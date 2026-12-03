@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .cards import DEFAULT_DECK, CardType
+from .cards import DEFAULT_DECK, RACE_DECK, CardType
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,10 @@ class GameConfig:
                                       #   queue and its front card executes at the end of EVERY player turn
     pipeline_depth: int = 4           # turn mode: the front card only executes while the stack holds >= this many
                                       # (in turn mode, lock_echo_slot freezes locks on the front card)
+    # --- Race Condition payload: registers and secret program sheets ---
+    payload: bool = False             # captured data: execute (flip register bits) or bank (score pips)
+    sheet_distances: tuple[int, ...] = (2, 3)  # bits between a sheet's INPUT and OUTPUT
+    sheet_bonus_per_bit: int = 3      # sheet bonus = this x distance
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
 
     def __post_init__(self) -> None:
@@ -51,3 +55,12 @@ class GameConfig:
             raise ValueError(f"unknown cpu_cycle {self.cpu_cycle!r}")
         if self.track_length < 1:
             raise ValueError("track_length must be >= 1")
+
+
+def race_condition(**overrides) -> GameConfig:
+    """The Race Condition preset: per-turn CPU, front card frozen, scheduler turn
+    order, registers and program sheets."""
+    base = dict(deck=RACE_DECK, payload=True, cpu_cycle="turn", pipeline_depth=6,
+                lock_echo_slot=True, turn_order="score")
+    base.update(overrides)
+    return GameConfig(**base)
