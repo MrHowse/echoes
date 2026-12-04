@@ -26,6 +26,7 @@ import random
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -871,13 +872,23 @@ def board_html(token: str) -> bytes:
             'content="width=device-width,initial-scale=1"></head><body>' + doc + "</body></html>").encode()
 
 
+def placeholder_url(url: str) -> bool:
+    """example.com/.org/.net are reserved for examples (RFC 2606), so never a real public address."""
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == d or host.endswith("." + d) for d in ("example.com", "example.org", "example.net"))
+
+
 def serve(host: str, port: int, store: Path | None, password: str | None, public_url: str | None,
           bot_delay: float, notify: NotifySettings | None = None) -> ThreadingHTTPServer:
     notify = notify or NotifySettings()
     tick = min(15.0, max(1.0, notify.delay / 4))     # check often enough for short delays
-    Handler.lobby = Lobby(store, bot_delay, Notifier(notify), public_url, tick)
     if public_url and not public_url.startswith(("http://", "https://")):
         raise ValueError("--public-url must start with http:// or https://")
+    if public_url and placeholder_url(public_url):
+        print(f"warning: ignoring the placeholder public URL {public_url} (set RACE_PUBLIC_URL to your own "
+              "address); links will use the address each visitor came in on", file=sys.stderr, flush=True)
+        public_url = None
+    Handler.lobby = Lobby(store, bot_delay, Notifier(notify), public_url, tick)
     Handler.ping = min(20.0, max(1.0, notify.delay / 4))
     Handler.password = password
     Handler.public_url = public_url

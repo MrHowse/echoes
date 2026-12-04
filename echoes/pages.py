@@ -30,7 +30,8 @@ select:focus-visible,input:focus-visible,textarea:focus-visible,.btn:focus-visib
 .btn{font:700 15px var(--mono);min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--btn);background:var(--btn);color:var(--btn-fg);cursor:pointer}
 .btn.small{min-height:34px;font-size:13px;padding:0 10px;background:var(--card);color:var(--fg);border-color:var(--line)}
 .link{display:grid;grid-template-columns:6em minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.link code,.code{font-size:13px;overflow-wrap:anywhere;color:var(--str)}.link b{color:var(--var);font-weight:500}
+.link code,.code{font-size:13px;overflow-wrap:anywhere;color:var(--str)}
+.url{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.url a{font-size:13px;overflow-wrap:anywhere}.link b{color:var(--var);font-weight:500}
 .err{color:var(--bad)}.ok{color:var(--ok)}a{color:var(--accent)}.note{color:var(--muted);font-size:13px}
 .nav{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:14px;margin:0 0 18px}
 .nav form{display:inline}.lnk{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer;min-height:0}
@@ -63,6 +64,22 @@ def top(title: str, sub: str = "") -> str:
 
 RULES_LINK = '<a href="/rules">rules</a>'
 
+# Copy buttons (data-copy): the clipboard needs HTTPS or localhost, so fall back to selecting the link.
+COPY_JS = """<script>document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-copy]"); if (!b) return;
+  const done = (t) => { b.textContent = t; setTimeout(() => { b.textContent = "copy()"; }, 1600); };
+  const pick = () => { const a = b.parentElement.querySelector("a"); const r = document.createRange();
+    r.selectNodeContents(a); const s = getSelection(); s.removeAllRanges(); s.addRange(r); done("press Ctrl+C"); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(b.dataset.copy).then(() => done("copied"), pick);
+  else pick();
+});</script>"""
+
+
+def url_box(url: str) -> str:
+    """A link to open plus a button that copies it (seat links, invite and reset links)."""
+    return (f'<span class="url"><a href="{e(url)}" target="_blank" rel="noopener noreferrer">{e(url)}</a>'
+            f'<button class="btn small" type="button" data-copy="{e(url)}">copy()</button></span>')
+
 
 def nav(user: dict | None) -> str:
     if not user:
@@ -79,7 +96,7 @@ def page(title: str, body: str, user: dict | None = None, with_nav: bool = True)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{e(title)}</title>'
             f'{theme_block()}{PAGE_CSS}</head><body><div class="wrap">'
-            f'{nav(user) if with_nav else f"<nav class=nav>{RULES_LINK}</nav>"}{body}'
+            f'{nav(user) if with_nav else f"<nav class=nav>{RULES_LINK}</nav>"}{body}{COPY_JS}'
             f'</div></body></html>').encode()
 
 
@@ -148,7 +165,7 @@ def game_links(g, base: str, user: dict | None) -> bytes:
     rows = "".join(
         f'<div class="link"><b style="color:var(--{chr(65 + i)})">seat {chr(65 + i)}</b><span>{e(s["name"]) or SEAT_LABEL.get(s["kind"], s["kind"])} '
         + ('<span class="c">// human</span>' if s["kind"] == "human" else "") + '</span>'
-        + (f'<span></span><code>{e(base)}/play/{s["token"]}</code>' if s["kind"] == "human" else "")
+        + ('<span></span>' + url_box(base + "/play/" + s["token"]) if s["kind"] == "human" else "")
         + "</div>" for i, s in enumerate(g.seats))
     st = g.state
     status = "game over" if st.game_over else f"round {st.round}, waiting for seat {chr(65 + st.current)}"
@@ -198,7 +215,7 @@ def admin(user: dict, users: list[dict], invites: list[dict], new_link: str = ""
     made = ""
     if new_link:
         what = "Invite link (works once, for 7 days)" if new_link_kind == "invite" else "Password reset link (works once, for 48 hours)"
-        made = (f'<div class="panel"><b class="ok">{what}:</b><p class="code" style="margin:6px 0 0">{e(new_link)}</p>'
+        made = (f'<div class="panel"><b class="ok">{what}:</b><p style="margin:6px 0 0">{url_box(new_link)}</p>'
                 '<p class="c" style="margin:6px 0 0">// send it privately; it is shown only now</p></div>')
     urows = "".join(
         f'<tr><td><b>{e(u["name"])}</b>{" <span class=c>// admin</span>" if u["admin"] else ""}</td>'

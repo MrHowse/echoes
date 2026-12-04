@@ -141,6 +141,14 @@ def site(tmp_path):
     httpd.shutdown()
 
 
+def link_token(html, base, kind):
+    """The token of the invite or reset link shown on /admin (as a link and a copy button)."""
+    import re
+    tokens = set(re.findall(re.escape(f"{base}/{kind}/") + r"([A-Za-z0-9_-]+)", html))
+    assert len(tokens) == 1, tokens
+    return tokens.pop()
+
+
 def admin_client(base):
     c = Client(base)
     code, _, h = c.post("/setup", dict(server_password=PW, name="peter", password="password1", password2="password1"))
@@ -150,7 +158,7 @@ def admin_client(base):
 
 def invite(admin, base, name):
     code, html, _ = admin.post("/admin/invite")
-    link = html.split(f"{base}/join/", 1)[1].split("<", 1)[0]
+    link = link_token(html, base, "join")
     c = Client(base)
     assert c.get(f"/join/{link}")[0] == 200
     code, _, _ = c.post(f"/join/{link}", dict(name=name, password="password1", password2="password1"))
@@ -196,7 +204,7 @@ def test_reset_link_and_switch_off(site):
     ann, _ = invite(admin, base, "ann")
     uid = [u for u in site[0].RequestHandlerClass.lobby.accounts.users() if u["name"] == "ann"][0]["id"]
     html = admin.post("/admin/reset", dict(uid=uid))[1]
-    link = html.split(f"{base}/reset/", 1)[1].split("<", 1)[0]
+    link = link_token(html, base, "reset")
     assert Client(base).post(f"/reset/{link}", dict(password="newpass99", password2="newpass99"))[0] == 303
     assert "signed in as" not in ann.get("/")[1]                # old session ended
     admin.post("/admin/disable", dict(uid=uid, off="1"))
@@ -289,5 +297,28 @@ def test_every_page_links_to_the_rules(site):
     assert 'href="/rules"' in admin.get(f"/game/{g.admin}")[1]
     assert 'id="rulesLink" href="/rules"' in admin.get(f"/play/{g.seats[0]['token']}")[1]
     html = admin.post("/admin/invite")[1]
-    link = html.split(f"{base}/join/", 1)[1].split("<", 1)[0]
+    link = link_token(html, base, "join")
     assert 'href="/rules"' in Client(base).get(f"/join/{link}")[1]
+
+
+def test_links_are_clickable_and_never_a_placeholder(tmp_path, capsys):
+    from echoes.server import placeholder_url
+    assert placeholder_url("https://rc.example.com") and placeholder_url("http://example.org/x")
+    assert not placeholder_url("https://rc.zombuzz.com") and not placeholder_url("https://notexample.com")
+    httpd = serve("127.0.0.1", 0, tmp_path, PW, "https://rc.example.com", 0.0)
+    assert "placeholder" in capsys.readouterr().err
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        admin = admin_client(base)
+        admin.post("/new", dict(preset="race", seat0="human", name0="@peter", seat1="human", name1="Bo"))
+        g = list(httpd.RequestHandlerClass.lobby.games.values())[-1]
+        html = admin.get(f"/game/{g.admin}")[1]
+        assert "example.com" not in html
+        for s in g.seats:
+            url = f"{base}/play/{s['token']}"
+            assert f'<a href="{url}" target="_blank"' in html and f'data-copy="{url}"' in html
+        invite = admin.post("/admin/invite")[1]
+        assert f'<a href="{base}/join/' in invite and "data-copy=" in invite
+    finally:
+        httpd.shutdown()
