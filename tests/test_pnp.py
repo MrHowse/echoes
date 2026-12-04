@@ -105,3 +105,15 @@ def test_js_engine_carries_the_same_program_deck():
     js = (WEB / "engine.js").read_text()
     body = js.split("const PROGRAM_DECK = [", 1)[1].split("];", 1)[0]
     assert [tuple(map(int, p)) for p in re.findall(r"\[(\d+), (\d+)\]", body)] == list(PROGRAM_DECK)
+
+
+def test_rulebook_explains_the_optional_rules():
+    """The printed optional rules state the module numbers in prose; change them together."""
+    from echoes.config import KNOWN_MODULES
+    from echoes.pages import GAME_OPTIONS
+    rules = rules_document("a4")
+    assert "# optional rules" in rules
+    for m in GAME_OPTIONS:
+        assert m in KNOWN_MODULES and f"<h3>{m}</h3>" in rules
+    assert race_condition(modules=("secret-locks",)).secret_locks == 3 and "up to 3 locks" in rules
+    assert race_condition(modules=("lock-and-load",)).bonus_lock == "any" and "<b>1 lock</b>" in rules

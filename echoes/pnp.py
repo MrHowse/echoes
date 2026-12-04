@@ -613,6 +613,26 @@ Still tied: a shared win.</p>
 <tr><td><code>game_end</code></td><td>the stack empties, the winner is found</td></tr>
 </table>
 
+<h2># optional rules</h2>
+<p>Two changes you can agree on before the game, alone or together. Both aim at more choice and less guarding
+of your own cards. <span class="c">// new in Dec 2026; still being playtested, so they may change</span></p>
+<h3>lock-and-load</h3>
+<p>When you <b>load</b> a card or <b>fetch</b>, also place <b>1 lock</b> from <code>locks.ready</code> on any card
+in the stack except <code>stack[0]</code>, or on the card you are loading. When loading, you need a lock to spare
+after the one the card takes.</p>
+<h3>secret-locks</h3>
+<ul>
+<li>Your turn is now <b>load or fetch</b>: there is no place-locks turn.</li>
+<li>At <code>start_of_round</code>, after the scheduler sets the order, everyone chooses <b>up to 3 locks</b> to place,
+  on any cards except <code>stack[0]</code>, in secret. <span class="c">// skipped when the stack holds no card
+  but stack[0], as in round 1</span></li>
+<li><b>At the table:</b> each player writes their stack positions on a slip of paper, e.g. <code>2 2 4</code>
+  for two locks on <code>stack[2]</code> and one on <code>stack[4]</code>. Everyone reveals at once and
+  places the locks. <span class="c">// you need paper and a pencil; not yet tried on paper</span></li>
+<li>Locks still reach the stack in the usual ways too: a loaded card's own lock and the <code>LOCK</code> card
+  (and lock-and-load, if you use it).</li>
+</ul>
+
 <h2># strategy in three lines</h2>
 <ul>
 <li>Nothing in the stack is yours for good. A card you load is only yours if nobody piles more locks on it.</li>
