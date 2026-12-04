@@ -62,9 +62,10 @@ live or a move a day. Standard library only.
 python -m echoes.server --host 0.0.0.0 --port 8000 --password CHANGE-ME --public-url https://games.example.org
 ```
 
-- Open `/`, choose each seat (human, a bot or empty) and names, enter the password,
-  and you get an admin page with one private link per seat. Send each player their
-  own link privately: whoever holds a seat's link plays that seat.
+- Open `/`, choose each seat (human, a bot or empty) and names, and you get an admin
+  page with one private link per seat. Signed-in players create games without the
+  password; anyone else enters it. Send each player their own link privately: whoever
+  holds a seat's link plays that seat, with or without an account.
 - The server runs the rules. Each browser receives only its own hand and program
   sheet; other hands, other programs, the deck order and the seed never leave the
   server. Every move is checked against the legal moves.
@@ -90,6 +91,48 @@ another reverse proxy with HTTPS) in front of it. Live updates use Server-Sent E
 a keep-alive at least every 20 seconds, so proxies with an idle timeout keep the connection open.
 Do not put a login page (such as Cloudflare Access) in front of the whole site: players open
 their seat links without an account.
+
+### Accounts, stats and playtesting
+
+Accounts are optional: seat links work for guests. An account keeps a player's games on the
+home page and counts them in the stats.
+
+- **First account:** open `/setup` and enter the server password (`RACE_PASSWORD`). That
+  account is the admin. `/setup` closes once any account exists.
+- **More accounts:** invite only. On `/admin` the admin makes a one-use invite link (valid
+  7 days) and sends it privately. The same page makes password-reset links (valid 48 hours;
+  a reset signs the account out everywhere), switches accounts off and cancels invites.
+- **Seats on accounts:** name a seat `@username` when creating a game to put it on that
+  account. A signed-in player opening a guest seat's link can press `claim_seat()` instead.
+- **Stats:** `/me` (your games, wins, VP, programs, hijacks) and `/leaderboard` for signed-in
+  players. `/stats` is the designer page for admins: wins by seat position, humans vs each
+  bot, card use and hijack rates, what turns are spent on, game length, survey answers and
+  comments. Pick a rules version at the top: `RULES_VERSION` in `echoes/config.py` is stored
+  with each game (`1.0` = games before the 40-card printed deck, `1.1` = with it), so a rules
+  change starts a fresh set of numbers. Raise it whenever the rules change.
+- **Playtest survey:** when a game ends, each human seat's page offers a short survey (fun and
+  rule clarity 1-5, length, play again, what was confusing, comments). Guests can answer; the
+  answer is saved under the seat's account if it has one. Answers can be changed later.
+- **Exports** (admins): `/export/seats.csv` (one row per seat per finished game),
+  `/export/surveys.csv` and `/export/games.json` (finished games with seed and every move, to
+  replay in the engine). Unfinished games are never exported, so no hidden card leaves the server.
+- **Storage and security:** accounts live in `race.db` (SQLite) in the `--data` folder; back it
+  up with the games. Passwords are hashed with scrypt; session cookies, invite and reset links
+  are stored only as hashes. Sign-in pauses for 15 minutes after 8 wrong passwords for a username.
+  Posts from other sites are refused. Use HTTPS (the session cookie is marked Secure when
+  `--public-url` starts with `https://`).
+
+### Automatic updates
+
+`deploy/update.sh` with `deploy/race-condition-update.timer` keeps a server on the latest
+`main`: every 5 minutes it fetches `origin/main`; if there is a new commit, it runs the test
+suite on it in a separate git worktree and, only if the tests pass, moves the checkout to it
+and restarts the service. A commit that fails is logged and skipped until a newer one arrives.
+Games carry on across the restart. It needs pytest (`sudo apt install python3-pytest` on
+Raspberry Pi OS / Debian) and refuses to touch a checkout with local changes or local commits.
+Install commands are at the top of `deploy/race-condition-update.service`; see what it did with
+`journalctl --user -u race-condition-update -n 20`. So: work on `dev`, and merging to `main` is
+deploying.
 
 ### Turn notifications (slow games)
 

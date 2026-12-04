@@ -59,10 +59,20 @@ class Stats:
     actions: dict[str, int] = field(default_factory=lambda: {"play": 0, "draw": 0, "commit": 0, "pass": 0})
     # per card type: [times played, echo VP paid out, times stolen]
     by_type: dict[str, list[int]] = field(default_factory=dict)
+    # per seat, for player statistics (not rules): see SEAT_STATS
+    per_seat: list[dict[str, int]] = field(default_factory=list)
 
     def clone(self) -> Stats:
         return Stats(self.echoes, self.stolen, self.fizzled, self.manip_fizzled, self.active_captures,
-                     self.sheets, dict(self.actions), {k: list(v) for k, v in self.by_type.items()})
+                     self.sheets, dict(self.actions), {k: list(v) for k, v in self.by_type.items()},
+                     [dict(d) for d in self.per_seat])
+
+
+# captures: data cards won; hijacks: won from a card someone else loaded; hijacked: own loaded
+# cards won by someone else; lost: own cards whose data was lost to a tie; executes/banks: decisions;
+# banked_vp: VP from banking; loads/fetches/placements: turn actions.
+SEAT_STATS = ("captures", "hijacks", "hijacked", "lost", "executes", "banks", "banked_vp",
+              "loads", "fetches", "placements")
 
 
 @dataclass
@@ -217,6 +227,7 @@ def new_game(num_players: int, config: GameConfig | None = None, seed: int | Non
     state.passed = [False] * num_players
     for ct in config.deck:
         state.stats.by_type[ct.name] = [0, 0, 0]
+    state.stats.per_seat = [dict.fromkeys(SEAT_STATS, 0) for _ in range(num_players)]
     state.log.append(f"New game: {num_players} players, seed {seed}")
     return state
 

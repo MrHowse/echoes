@@ -10,6 +10,11 @@ from .cards import DEFAULT_DECK, RACE_DECK, CardType
 
 TIE_BREAKS = ("none", "supply", "programs")
 
+# Bump when a rule of the Race Condition preset changes, so playtest stats can be split by rules.
+# 1.0: programs dealt from all 160 (input, output) pairs.
+# 1.1: programs dealt from the 40 printed program cards (4 Dec 2026).
+RULES_VERSION = "1.1"
+
 
 @dataclass(frozen=True)
 class GameConfig:

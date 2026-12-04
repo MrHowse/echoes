@@ -127,6 +127,11 @@ select,input{font:14px var(--mono);background:var(--card);color:var(--fg);border
 .log div::before{content:counter(ln);display:inline-block;width:3.2ch;margin-right:1.2ch;text-align:right;color:var(--faint);opacity:.7}
 .below{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:28px}
 details summary{cursor:pointer;min-height:32px}
+#acctLine{margin:0 0 10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+#acctLine a{color:var(--fn)}
+#surveyBox{margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+#surveyBody .form{margin:8px 0}
+#surveyBody textarea{font:14px var(--mono);background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-height:64px;resize:vertical}
 #notifyBox{margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 #notifyBody .form{margin:8px 0;grid-template-columns:minmax(0,1fr)}
 #notifyBody .alert{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--var)}
@@ -205,6 +210,8 @@ code{color:var(--fn)}
 
   <section class="below">
     <div class="panel">
+      <div id="acctLine" class="note" hidden></div>
+      <details id="surveyBox" hidden><summary class="c">// playtest survey: how was that game?</summary><div id="surveyBody"></div></details>
       <details id="notifyBox" hidden><summary class="c">// notify me when it's my turn</summary><div id="notifyBody"></div></details>
       <details open><summary class="c">// how to play</summary><div id="rules"></div></details>
       <details><summary class="c">// card reference</summary><div class="scroll"><table class="ref" id="ref"></table></div></details>
@@ -261,7 +268,7 @@ code{color:var(--fn)}
     <h2 id="endTitle"></h2>
     <div class="rank" id="endRank"></div>
     <p class="note" id="endStats"></p>
-    <div class="acts"><button class="btn primary" id="againBtn"><span class="f">play_again</span>()</button><button class="btn" id="endSetup"><span class="f">change_setup</span>()</button><button class="btn" id="endClose"><span class="f">show_board</span>()</button></div>
+    <div class="acts"><button class="btn primary" id="endSurveyBtn" hidden><span class="f">playtest_survey</span>()</button><button class="btn primary" id="againBtn"><span class="f">play_again</span>()</button><button class="btn" id="endSetup"><span class="f">change_setup</span>()</button><button class="btn" id="endClose"><span class="f">show_board</span>()</button></div>
   </div>
 </div>
 
@@ -736,6 +743,69 @@ function notifyPost(what, body) {
     .catch(() => ({ error: "Could not reach the server. Try again." }));
 }
 
+// ---------- accounts and the playtest survey (online) ----------
+let acct = null, surveyShown = false;
+function renderAccount(a) {
+  acct = a || acct;
+  const el = $("acctLine");
+  if (!acct) { el.hidden = true; return; }
+  el.hidden = false;
+  if (acct.seatUser) {
+    el.innerHTML = `<span class="c">// ${acct.seatUser === acct.you ? `this seat is on your account (${esc(acct.seatUser)})` : `this seat belongs to ${esc(acct.seatUser)}`}</span>`;
+  } else if (acct.canClaim) {
+    el.innerHTML = `<span class="c">// guest seat: put it on your account (${esc(acct.you)}) to count it in your stats</span>
+      <button class="btn" type="button" id="claimBtn"><span class="f">claim_seat</span>()</button><span id="claimErr" class="err" role="status"></span>`;
+    $("claimBtn").onclick = () => notifyPost("claim", {}).then((r) => {
+      if (r.error) { $("claimErr").textContent = r.error; return; }
+      applyView(r);
+    });
+  } else {
+    el.innerHTML = `<span class="c">// playing as a guest.</span> <a href="${esc(acct.signIn)}">Sign in</a> <span class="c">to put this game in your stats (needs an invite from the server's admin).</span>`;
+  }
+}
+const SURVEY_SCALE = (lo, hi) => [["", "(skip)"], ["1", `1 ${lo}`], ["2", "2"], ["3", "3"], ["4", "4"], ["5", `5 ${hi}`]];
+const SURVEY_SELECTS = [
+  ["fun", "fun", "// how enjoyable was it?", SURVEY_SCALE("dull", "great")],
+  ["clarity", "clarity", "// how clear were the rules?", SURVEY_SCALE("baffling", "clear")],
+  ["length", "length", "// how did the game's length feel?", [["", "(skip)"], ["short", "too short"], ["right", "about right"], ["long", "too long"]]],
+  ["again", "play_again", "// would you play it again?", [["", "(skip)"], ["yes", "yes"], ["maybe", "maybe"], ["no", "no"]]],
+];
+function renderSurvey(sv) {
+  const box = $("surveyBox");
+  if (!sv) { box.hidden = true; return; }
+  if (surveyShown) return;                 // never redraw while someone may be typing
+  surveyShown = true;
+  const a = sv.answers || {};
+  box.hidden = false;
+  box.open = !sv.answers;
+  $("surveyBody").innerHTML = `
+    <p class="note">Answers go to the game's designer to improve the rules. ${acct && (acct.seatUser || acct.you) ? "They are saved with your account name." : "You are a guest, so they are saved without a name."} You can change them and save again.</p>
+    <div class="form">${SURVEY_SELECTS.map(([k, label, hint, opts]) => `<label>${label} <span class="c">${hint}</span>
+      <select id="sv_${k}">${opts.map(([v, t]) => `<option value="${v}"${String(a[k] ?? "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>`).join("")}
+      <label>confusing <span class="c">// anything confusing? (optional)</span><textarea id="sv_confusing" maxlength="2000">${esc(a.confusing || "")}</textarea></label>
+      <label>comments <span class="c">// anything else? (optional)</span><textarea id="sv_comments" maxlength="2000">${esc(a.comments || "")}</textarea></label>
+    </div>
+    <div class="acts"><button class="btn primary" type="button" id="svSave"><span class="f">${sv.answers ? "update" : "send"}</span>()</button></div>
+    <div id="svStatus" role="status">${sv.answers ? '<span class="ok">Thanks: your answers are saved.</span>' : ""}</div>`;
+  $("svSave").onclick = () => {
+    const body = {};
+    for (const [k] of SURVEY_SELECTS) { const v = $("sv_" + k).value; if (v) body[k] = ["fun", "clarity"].includes(k) ? Number(v) : v; }
+    for (const k of ["confusing", "comments"]) { const v = $("sv_" + k).value.trim(); if (v) body[k] = v; }
+    const st = $("svStatus");
+    notifyPost("survey", body).then((r) => {
+      if (r.error) { st.className = "err"; st.textContent = r.error; return; }
+      st.className = "ok"; st.textContent = "Thanks: your answers are saved.";
+      $("svSave").innerHTML = `<span class="f">update</span>()`;
+    });
+  };
+}
+$("endSurveyBtn").onclick = () => {
+  $("endDlg").hidden = true;
+  const box = $("surveyBox");
+  box.open = true;
+  box.scrollIntoView({ behavior: "smooth", block: "start" });
+};
+
 // ---------- online ----------
 let endShown = false, sending = false, gameId = null, es = null;
 function onlineStart() {
@@ -775,6 +845,7 @@ function applyView(v) {
   fresh = new Set();
   if (first || X.current(G) !== cur0) ui = { card: null, mode: null, targets: [], err: "" };
   if (first) { renderRules(); renderRef(); loadAlertPref(); renderNotify(v.notify); }
+  renderAccount(v.account); renderSurvey(v.survey);
   render(); schedule();
   const mine = !G.gameOver && X.current(G) === viewer;
   if (mine && !wasMine && !first) turnAlert();
@@ -866,6 +937,7 @@ function showEnd() {
     const how = p1.programs !== p2.programs && G.config.tie_break === "programs" ? "more programs completed" : `more ${lockWord(2)} left`;
     $("endStats").textContent += ` Tied on VP; won on ${how}.`;
   }
+  $("endSurveyBtn").hidden = !(ONLINE && !$("surveyBox").hidden);
   $("endDlg").hidden = false;
 }
 $("endClose").onclick = () => { $("endDlg").hidden = true; };

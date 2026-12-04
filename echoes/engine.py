@@ -188,6 +188,9 @@ def step(state: GameState, action: Action) -> None:
     me = state.players[seat]
     state.stats.actions[action.kind] = state.stats.actions.get(action.kind, 0) + 1
     _log(state, f"R{state.round} {chr(65 + seat)}: {action.describe(state)}")
+    turn_stat = {"play": "loads", "draw": "fetches", "commit": "placements"}.get(action.kind)
+    if turn_stat and state.stats.per_seat:
+        state.stats.per_seat[seat][turn_stat] += 1
     if action.kind in ("execute", "bank"):
         _decide(state, action)
         return
@@ -318,13 +321,21 @@ def _echo_card(state: GameState, tc: TrackCard, active: int | None = None) -> No
     state.stats.echoes += 1
     if who is not None and who == active:
         state.stats.active_captures += 1
+    ps = state.stats.per_seat
     if who is None:
         state.stats.fizzled += 1
+        if ps:
+            ps[tc.owner]["lost"] += 1
         _log(state, f"  ECHO {state.name(tc.card)}: tied, fizzles")
     else:
+        if ps:
+            ps[who]["captures"] += 1
         if who != tc.owner:
             state.stats.stolen += 1
             state.stats.by_type[ct.name][2] += 1
+            if ps:
+                ps[who]["hijacks"] += 1
+                ps[tc.owner]["hijacked"] += 1
         state.stats.by_type[ct.name][1] += ct.echo.vp
         _log(state, f"  ECHO {state.name(tc.card)} -> {chr(65 + who)}"
                     f"{' (stolen from ' + chr(65 + tc.owner) + ')' if who != tc.owner else ''}: {ct.echo.describe()}")
@@ -346,8 +357,13 @@ def _decide(state: GameState, action: Action) -> None:
     state.decisions.pop(0)
     who = chr(65 + seat)
     d = state.data[card]
+    ps = state.stats.per_seat
+    if ps:
+        ps[seat]["banks" if action.kind == "bank" else "executes"] += 1
     if action.kind == "bank":
         state.players[seat].vp += bits(d)
+        if ps:
+            ps[seat]["banked_vp"] += bits(d)
         _log(state, f"  {who} banks {d:X}: +{bits(d)} VP")
     else:
         before = state.registers[seat]

@@ -1,0 +1,14 @@
+# Tests and installs new commits from origin/main (see deploy/update.sh). Started by the timer.
+#   cp deploy/race-condition-update.service deploy/race-condition-update.timer ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now race-condition-update.timer
+# What it did: journalctl --user -u race-condition-update -n 20
+
+[Unit]
+Description=Update the Race Condition server if new commits pass the tests
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/race-condition-update.env
+ExecStart=/bin/bash %h/echoes/deploy/update.sh
+TimeoutStartSec=20min
+Nice=10
