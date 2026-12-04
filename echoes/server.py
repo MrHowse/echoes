@@ -596,6 +596,8 @@ class Handler(BaseHTTPRequestHandler):
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         if not parts:
             return self.home()
+        if parts == ["rules"]:
+            return self.send(200, rules_html())
         if parts == ["healthz"]:
             return self.send(200, f"ok {self.lobby.build}".encode(), "text/plain")
         if parts == ["login"]:
@@ -842,6 +844,21 @@ def safe_next(n) -> str:
     if isinstance(n, str) and n.startswith("/") and not n.startswith("//") and "\\" not in n:
         return n
     return "/"
+
+
+GUIDE = ROOT / "docs" / "guide" / "race-condition-guide.html"
+SITE_BAR = ('<nav style="max-width:1100px;margin:0 auto;padding:12px 16px 0;display:flex;gap:16px;'
+            'font:14px var(--mono)"><a href="/" style="color:var(--accent)">&larr; home</a>'
+            '<span style="color:var(--com)">// rules and strategy guide</span></nav>')
+
+
+def rules_html() -> bytes:
+    """The rules and strategy guide (docs/guide), with a link back to the site."""
+    guide = GUIDE.read_text(encoding="utf-8")
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
+            'content="width=device-width,initial-scale=1"></head><body>'
+            + guide.replace("<!--/theme-->", "<!--/theme-->" + SITE_BAR, 1)   # after the inlined theme
+            + "</body></html>").encode()
 
 
 def board_html(token: str) -> bytes:

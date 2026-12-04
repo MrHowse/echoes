@@ -61,10 +61,13 @@ def top(title: str, sub: str = "") -> str:
             '<label style="flex-direction:row;align-items:center;gap:6px">theme:<select data-skin-picker></select></label></div>')
 
 
+RULES_LINK = '<a href="/rules">rules</a>'
+
+
 def nav(user: dict | None) -> str:
     if not user:
-        return '<nav class="nav"><a href="/">home</a><a href="/login">sign_in()</a></nav>'
-    items = ['<a href="/">home</a>', '<a href="/me">my_stats</a>', '<a href="/leaderboard">leaderboard</a>']
+        return f'<nav class="nav"><a href="/">home</a>{RULES_LINK}<a href="/login">sign_in()</a></nav>'
+    items = ['<a href="/">home</a>', RULES_LINK, '<a href="/me">my_stats</a>', '<a href="/leaderboard">leaderboard</a>']
     if user["admin"]:
         items += ['<a href="/stats">design_stats</a>', '<a href="/admin">admin</a>']
     items.append('<form method="post" action="/logout"><button class="lnk" type="submit">sign_out()</button></form>')
@@ -75,7 +78,8 @@ def nav(user: dict | None) -> str:
 def page(title: str, body: str, user: dict | None = None, with_nav: bool = True) -> bytes:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{e(title)}</title>'
-            f'{theme_block()}{PAGE_CSS}</head><body><div class="wrap">{nav(user) if with_nav else ""}{body}'
+            f'{theme_block()}{PAGE_CSS}</head><body><div class="wrap">'
+            f'{nav(user) if with_nav else f"<nav class=nav>{RULES_LINK}</nav>"}{body}'
             f'</div></body></html>').encode()
 
 

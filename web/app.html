@@ -175,6 +175,7 @@ code{color:var(--fn)}
     <div class="chips" id="roundInfo"></div>
     <div class="acts">
       <span class="chip" id="netChip" hidden></span>
+      <a class="chip" id="rulesLink" href="/rules" target="_blank" rel="noopener" hidden>rules</a>
       <label class="note" for="skin">theme:</label><select id="skin" data-skin-picker></select>
       <label class="note" for="speed" id="speedLbl">bots:</label>
       <select id="speed" aria-label="Bot speed">
@@ -811,6 +812,7 @@ let endShown = false, sending = false, gameId = null, es = null;
 function onlineStart() {
   for (const id of ["speed", "speedLbl", "newBtn", "againBtn", "endSetup"]) $(id).hidden = true;
   $("netChip").hidden = false;
+  $("rulesLink").hidden = false;     // the full guide, in a new tab so the game stays open
   netStatus("Connecting...");
   fetch(`/api/${ONLINE.token}/state`).then((r) => r.json()).then(applyView).catch(() => netStatus("Offline"));
   connect();

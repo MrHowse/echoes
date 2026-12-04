@@ -74,6 +74,8 @@ python -m echoes.server --host 0.0.0.0 --port 8000 --password CHANGE-ME --public
   page with one private link per seat. Signed-in players create games without the
   password; anyone else enters it. Send each player their own link privately: whoever
   holds a seat's link plays that seat, with or without an account.
+- `/rules` serves the rules and strategy guide (`docs/guide/race-condition-guide.html`).
+  Every page links to it; the board opens it in a new tab so the game stays open.
 - The server runs the rules. Each browser receives only its own hand and program
   sheet; other hands, other programs, the deck order and the seed never leave the
   server. Every move is checked against the legal moves.

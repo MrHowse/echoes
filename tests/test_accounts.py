@@ -271,3 +271,23 @@ def test_old_saves_get_a_rules_version(tmp_path):
     assert again.rules == "1.0" and again.finished is None and again.creator is None
     fresh = Lobby(None, bot_delay=0).create("race", [("human", "A"), ("human", "B")])
     assert fresh.rules == "1.1"
+
+
+def test_every_page_links_to_the_rules(site):
+    httpd, base = site
+    anon = Client(base)
+    code, html, _ = anon.get("/rules")
+    assert code == 200 and "Strategy guide" in html and '<a href="/" style="color:var(--accent)">&larr; home</a>' in html
+    assert html.index("&larr; home") < html.index("The 60-second version")
+    for path in ("/", "/login", "/setup", "/nope"):
+        assert 'href="/rules"' in anon.get(path)[1], path
+    admin = admin_client(base)
+    for path in ("/", "/me", "/leaderboard", "/stats", "/admin"):
+        assert 'href="/rules"' in admin.get(path)[1], path
+    admin.post("/new", dict(preset="race", seat0="human", name0="@peter", seat1="greedy"))
+    g = list(httpd.RequestHandlerClass.lobby.games.values())[-1]
+    assert 'href="/rules"' in admin.get(f"/game/{g.admin}")[1]
+    assert 'id="rulesLink" href="/rules"' in admin.get(f"/play/{g.seats[0]['token']}")[1]
+    html = admin.post("/admin/invite")[1]
+    link = html.split(f"{base}/join/", 1)[1].split("<", 1)[0]
+    assert 'href="/rules"' in Client(base).get(f"/join/{link}")[1]
