@@ -37,7 +37,11 @@ GUTTER = 2.0                     # between cut pieces: room for duplex misregist
 BLEED = 1.0                      # tinted backgrounds run this far past the cut line
 
 SEATS = "ABCDE"
-SHAPES = dict(A="circle", B="square", C="triangle", D="diamond", E="hexagon")
+# Printed on every card next to its number, so expansion cards can be told apart and sorted
+# back out (docs/EXPANSIONS.md). An expansion gets its own code.
+SET_CODE = "core"
+SHAPES = dict(A="circle", B="square", C="triangle", D="diamond", E="hexagon",
+              F="star")   # F: reserved for a 6th seat (expansion); not printed yet
 
 # ---------------------------------------------------------------------------
 # Game content
@@ -186,8 +190,9 @@ def shape_svg(seat: str, size: float, letter: bool = True, fill: bool = True) ->
         "triangle": f'<path d="M50 6 L95 90 L5 90 Z" {f} {s} stroke-linejoin="round"/>',
         "diamond": f'<path d="M50 4 L96 50 L50 96 L4 50 Z" {f} {s} stroke-linejoin="round"/>',
         "hexagon": f'<path d="M27 8 L73 8 L96 50 L73 92 L27 92 L4 50 Z" {f} {s} stroke-linejoin="round"/>',
+        "star": f'<path d="M50 4 L61 37 L96 37 L68 58 L78 92 L50 72 L22 92 L32 58 L4 37 L39 37 Z" {f} {s} stroke-linejoin="round"/>',
     }[SHAPES[seat]]
-    ty = 66 if SHAPES[seat] == "triangle" else 50
+    ty = {"triangle": 66, "star": 57}.get(SHAPES[seat], 50)
     txt = (f'<text x="50" y="{ty}" text-anchor="middle" dominant-baseline="central" font-size="46" '
            f'font-weight="800" fill="{col}" font-family="Monaspace Neon, monospace">{seat}</text>') if letter else ""
     return f'<svg viewBox="0 0 100 100" style="width:{size}mm;height:{size}mm">{shp}{txt}</svg>'
@@ -220,7 +225,7 @@ def instruction_front(c: Card) -> str:
   <div class="wm">0x{c.data:X}</div>
   <div class="data"><div class="dl"><span class="v">data</span> = <span class="n">0x{c.data:X}</span>
     <span class="c">// bank +{bits(c.data)}</span></div><div class="pips">{pips(c.data)}</div></div>
-  <div class="ft c">// {c.number:02d}/44</div>
+  <div class="ft c">// {SET_CODE} {c.number:02d}/44</div>
 </div>'''
 
 
@@ -244,7 +249,7 @@ def program_front(i: int, inp: int, out: int) -> str:
   </div>
   <div class="tx"><span class="f">flip</span>({flips}) <span class="c">// {BONUS_PER_BIT} VP per bit</span></div>
   <div class="tx c">// Set your register to the input. When it equals the output, show this card and score.</div>
-  <div class="ft c">// P{i:02d}/40</div>
+  <div class="ft c">// {SET_CODE} P{i:02d}/40</div>
 </div>'''
 
 
@@ -591,6 +596,22 @@ Still tied: a shared win.</p>
 <li>If a target left the stack before the end of the turn, the instruction does nothing. <span class="c">// rare</span></li>
 <li><code>FORK</code> with nothing left in <code>locks.to_earn</code> does nothing. <code>FETCH</code> with 7 cards in hand does nothing.</li>
 </ul>
+
+<h2># moments of play</h2>
+<p>Names for the steps above, in order. Card text uses them (<code>// when loaded</code>, <code>// end of turn</code>).
+<span class="c">// a reference, not new rules</span></p>
+<table class="comp moments">
+<tr><td><code>start_of_round</code></td><td>the scheduler sets the turn order</td></tr>
+<tr><td><code>your_turn</code></td><td>load, fetch or place locks</td></tr>
+<tr><td><code>when_loaded</code></td><td>the instruction of the card you load</td></tr>
+<tr><td><code>end_of_turn</code></td><td>NOP, JMP, XCHG and KILL act</td></tr>
+<tr><td><code>execute</code></td><td>with 6 cards in the stack, <code>stack[0]</code> leaves it</td></tr>
+<tr><td><code>capture</code></td><td>the most locks takes the data; locks and pid tag go home</td></tr>
+<tr><td><code>decide</code></td><td>the capturer executes or banks</td></tr>
+<tr><td><code>program_done</code></td><td>a register equals its program's output: score, new program</td></tr>
+<tr><td><code>end_of_round</code></td><td>the boot passes on</td></tr>
+<tr><td><code>game_end</code></td><td>the stack empties, the winner is found</td></tr>
+</table>
 
 <h2># strategy in three lines</h2>
 <ul>

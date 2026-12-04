@@ -187,7 +187,7 @@ class GameState:
         # Opponents' sheet OUTPUTs are secret: guess one that isn't already reached.
         for i, sh in enumerate(s.sheets):
             if i != seat and sh is not None:
-                out = rng.choice([v for v in range(16) if v != s.registers[i]])
+                out = rng.choice([v for v in range(1 << s.config.register_bits) if v != s.registers[i]])
                 s.sheets[i] = Sheet(sh.inp, out, sh.bonus)
         rng.shuffle(s.sheet_deck)
         s.rng = random.Random(rng.random())
@@ -239,7 +239,8 @@ def make_sheets(config: GameConfig) -> list[Sheet]:
     if config.sheet_deck == "printed":
         pairs = list(PROGRAM_DECK)
     else:
-        pairs = [(a, b) for a in range(16) for b in range(16)]
+        values = range(1 << config.register_bits)
+        pairs = [(a, b) for a in values for b in values]
     out = [Sheet(a, b, config.sheet_bonus_per_bit * bits(a ^ b)) for a, b in pairs
            if bits(a ^ b) in config.sheet_distances]
     if not out:

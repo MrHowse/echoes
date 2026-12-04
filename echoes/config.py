@@ -15,6 +15,17 @@ TIE_BREAKS = ("none", "supply", "programs")
 # 1.1: programs dealt from the 40 printed program cards (4 Dec 2026).
 RULES_VERSION = "1.1"
 
+# Expansion modules a game can switch on: name -> one-line description. None exist yet.
+# An expansion adds its name here and puts its rules behind `"name" in config.modules`.
+# Games then record their edition, e.g. "1.1+events", so playtest stats for base games and
+# for each mix of modules stay apart (see docs/EXPANSIONS.md).
+KNOWN_MODULES: dict[str, str] = {}
+
+
+def edition(rules: str, modules: tuple[str, ...] | list[str] = ()) -> str:
+    """The rules version plus the modules in play, in a fixed order: "1.1", "1.1+events"."""
+    return "+".join([rules, *sorted(modules)])
+
 
 @dataclass(frozen=True)
 class GameConfig:
@@ -49,6 +60,8 @@ class GameConfig:
     payload: bool = False             # captured data: execute (flip register bits) or bank (score pips)
     sheet_distances: tuple[int, ...] = (2, 3)  # bits between a sheet's INPUT and OUTPUT
     sheet_bonus_per_bit: int = 3      # sheet bonus = this x distance
+    register_bits: int = 4            # bits in each virus's register (values 0 .. 2**bits - 1)
+    modules: tuple[str, ...] = ()     # expansion modules switched on (see KNOWN_MODULES)
     sheet_deck: str = "all"           # "all": every (input, output) pair at those distances;
                                       # "printed": the 40 program cards (cards.PROGRAM_DECK) at those distances
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
@@ -70,6 +83,18 @@ class GameConfig:
             raise ValueError(f"unknown cpu_cycle {self.cpu_cycle!r}")
         if self.track_length < 1:
             raise ValueError("track_length must be >= 1")
+        if not 2 <= self.register_bits <= 8:
+            raise ValueError("register_bits must be 2 to 8")
+        if self.sheet_deck == "printed" and self.register_bits != 4:
+            raise ValueError('the printed program deck is for 4-bit registers; use sheet_deck="all"')
+        unknown = [m for m in self.modules if m not in KNOWN_MODULES]
+        if unknown:
+            raise ValueError(f"unknown module(s): {', '.join(map(str, unknown))}")
+        if len(set(self.modules)) != len(self.modules):
+            raise ValueError("a module is listed twice")
+        top = 1 << self.register_bits
+        if any(d >= top for ct in self.deck for d in ct.data):
+            raise ValueError(f"card data must fit in {self.register_bits} bits")
 
 
 def race_condition(**overrides) -> GameConfig:

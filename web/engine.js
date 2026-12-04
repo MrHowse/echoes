@@ -57,7 +57,7 @@ const Echoes = (() => {
     sabotage_strength: 2, auto_stake: true, echo_to_owner: false,
     tie_rule: "owner_then_fizzle", tie_break: "supply", final_cascade: true, lock_echo_slot: false,
     turn_order: "rotate", turn_pattern: "cycle", turn_structure: "fixed",
-    cpu_cycle: "round", pipeline_depth: 4, payload: false, sheet_distances: [2, 3], sheet_bonus_per_bit: 3, sheet_deck: "all",
+    cpu_cycle: "round", pipeline_depth: 4, payload: false, sheet_distances: [2, 3], sheet_bonus_per_bit: 3, sheet_deck: "all", register_bits: 4, modules: [],
   };
   // Mirror echoes/config.py race_condition()
   const RACE_CONFIG = { deck: RACE_DECK, payload: true, cpu_cycle: "turn", pipeline_depth: 6,
@@ -75,7 +75,7 @@ const Echoes = (() => {
   function makeSheets(cfg) {
     const pairs = [];
     if (cfg.sheet_deck === "printed") pairs.push(...PROGRAM_DECK);
-    else for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) pairs.push([a, b]);
+    else for (let a = 0; a < 1 << cfg.register_bits; a++) for (let b = 0; b < 1 << cfg.register_bits; b++) pairs.push([a, b]);
     const out = [];
     for (const [a, b] of pairs) {
       const d = bits(a ^ b);
@@ -206,7 +206,7 @@ const Echoes = (() => {
     d.deck = hidden;
     d.sheets = d.sheets.map((sh, i) => {
       if (i === seat || !sh) return sh;
-      const opts = []; for (let v = 0; v < 16; v++) if (v !== d.registers[i]) opts.push(v);
+      const opts = []; for (let v = 0; v < 1 << d.config.register_bits; v++) if (v !== d.registers[i]) opts.push(v);
       return { inp: sh.inp, out: rng.choice(opts), bonus: sh.bonus };
     });
     rng.shuffle(d.sheetDeck);
@@ -284,18 +284,7 @@ const Echoes = (() => {
       if (seen.has(ct.name)) continue;
       seen.add(ct.name);
       const stake = cfg.auto_stake && me.supply > 0 ? 1 : 0;
-      if (ct.kind === "rally") {
-        actions.push({ kind: "play", card, targets: [] });
-        const avail = Math.min(cfg.rally_cubes, me.supply - stake);
-        if (avail > 0) for (const p of placements(open.concat([card]), avail)) actions.push({ kind: "play", card, targets: p });
-      } else if (MANIPULATIONS.includes(ct.kind)) {
-        const need = TARGETS_NEEDED[ct.kind];
-        const pool = ct.kind === "sabotage" ? open : onTrack;
-        if (pool.length < need) continue;
-        for (const t of combinations(pool, need)) actions.push({ kind: "play", card, targets: t });
-      } else {
-        actions.push({ kind: "play", card, targets: [] });
-      }
+      for (const t of CARD_RULES[ct.kind].targets(s, seat, card, open, onTrack, stake)) actions.push({ kind: "play", card, targets: t });
     }
     if (me.hand.length < cfg.hand_limit && (s.deck.length || s.discard.length)) actions.push({ kind: "draw", card: null, targets: [] });
     if (me.supply > 0 && open.length) {
@@ -385,8 +374,8 @@ const Echoes = (() => {
       if (cfg.auto_stake && me.supply > 0) { me.supply -= 1; tc.cubes[seat] = 1; }
       s.slots[0].push(tc);
       applyEffect(s, seat, ct.now);
-      if (ct.kind === "rally") for (const t of a.targets) place(s, seat, t);
-      else if (MANIPULATIONS.includes(ct.kind)) s.pending.push({ seat, card: a.card, kind: ct.kind, targets: a.targets.slice() });
+      const onPlay = CARD_RULES[ct.kind].onPlay;
+      if (onPlay) onPlay(s, seat, a.card, a.targets);
     } else if (a.kind === "draw") {
       draw(s, seat, cfg.draw_count);
     } else if (a.kind === "commit") {
@@ -415,48 +404,80 @@ const Echoes = (() => {
   }
 
   function resolveManipulations(s) {
-    const Ln = L(s);
-    const turnMode = s.config.cpu_cycle === "turn";
     for (const pm of s.pending) {
       const locs = pm.targets.map((t) => find(s, t));
       if (locs.some((l) => !l)) { log(s, `  ${cardName(s, pm.card)} fizzles (target gone)`); continue; }
-      if ((pm.kind === "delay" || pm.kind === "rush") && turnMode) {
-        const q = s.slots[0];
-        const i = locs[0][1];
-        const j = pm.kind === "delay" ? Math.min(q.length - 1, i + 1) : Math.max(0, i - 1);
-        const tc = q.splice(i, 1)[0];
-        q.splice(j, 0, tc);
-        log(s, `  ${cardName(s, pm.card)}: ${cardName(s, pm.targets[0])} position ${i} -> ${j}`);
-      } else if (pm.kind === "delay" || pm.kind === "rush") {
-        const [si, i] = locs[0];
-        const ns = pm.kind === "delay" ? Math.max(0, si - 1) : Math.min(Ln, si + 1);
-        if (ns !== si) { const tc = s.slots[si].splice(i, 1)[0]; s.slots[ns].push(tc); }
-        log(s, `  ${cardName(s, pm.card)}: ${cardName(s, pm.targets[0])} slot ${si} -> ${ns}`);
-      } else if (pm.kind === "swap") {
-        const [[s1, i1], [s2, i2]] = locs;
-        const a = s.slots[s1][i1], b = s.slots[s2][i2];
-        s.slots[s1][i1] = b; s.slots[s2][i2] = a;
-        log(s, `  ${cardName(s, pm.card)}: swapped ${cardName(s, a.card)} and ${cardName(s, b.card)}`);
-      } else if (pm.kind === "sabotage") {
-        const [si, i] = locs[0];
-        const tc = s.slots[si][i];
-        const n = s.players.length;
-        let removed = 0;
-        for (let k = 0; k < s.config.sabotage_strength; k++) {
-          const victims = s.players.map((_, j) => j).filter((j) => j !== pm.seat && tc.cubes[j] > 0);
-          if (!victims.length) break;
-          let v = victims[0];
-          for (const j of victims) {
-            const kj = [tc.cubes[j], -mod(j - pm.seat, n)], kv = [tc.cubes[v], -mod(v - pm.seat, n)];
-            if (kj[0] > kv[0] || (kj[0] === kv[0] && kj[1] > kv[1])) v = j;
-          }
-          tc.cubes[v] -= 1; s.players[v].supply += 1; removed += 1;
-        }
-        log(s, `  ${cardName(s, pm.card)}: removed ${removed} cube(s) from ${cardName(s, tc.card)}`);
-      }
+      const resolve = CARD_RULES[pm.kind].resolve;
+      if (!resolve) throw new Error(`${pm.kind} cards do not wait`);
+      resolve(s, pm, locs);
     }
     s.pending = [];
   }
+
+  // ---- card kinds (mirror CARD_RULES in echoes/engine.py) -------------------------
+  // targets(s, seat, card, open, onTrack, stake): one target list per legal way to play it
+  //   ([[]] = no targets, [] = cannot be played); onPlay(s, seat, card, targets) after the
+  //   NOW effect; resolve(s, pending, locations) at the end of the turn, for cards that wait.
+  const noTargets = () => [[]];
+  function rallyTargets(s, seat, card, open, onTrack, stake) {
+    const avail = Math.min(s.config.rally_cubes, s.players[seat].supply - stake);
+    return [[]].concat(avail > 0 ? placements(open.concat([card]), avail) : []);
+  }
+  function rallyPlay(s, seat, card, targets) { for (const t of targets) place(s, seat, t); }
+  const pick = (need, openOnly = false) => (s, seat, card, open, onTrack) => {
+    const pool = openOnly ? open : onTrack;
+    return pool.length < need ? [] : combinations(pool, need);
+  };
+  function wait(s, seat, card, targets) {
+    s.pending.push({ seat, card, kind: s.table[card].kind, targets: targets.slice() });
+  }
+  function moveCard(s, pm, locs) {             // delay / rush
+    const later = pm.kind === "delay";
+    if (s.config.cpu_cycle === "turn") {
+      const q = s.slots[0];
+      const i = locs[0][1];
+      const j = later ? Math.min(q.length - 1, i + 1) : Math.max(0, i - 1);
+      const tc = q.splice(i, 1)[0];
+      q.splice(j, 0, tc);
+      log(s, `  ${cardName(s, pm.card)}: ${cardName(s, pm.targets[0])} position ${i} -> ${j}`);
+      return;
+    }
+    const [si, i] = locs[0];
+    const ns = later ? Math.max(0, si - 1) : Math.min(L(s), si + 1);
+    if (ns !== si) { const tc = s.slots[si].splice(i, 1)[0]; s.slots[ns].push(tc); }
+    log(s, `  ${cardName(s, pm.card)}: ${cardName(s, pm.targets[0])} slot ${si} -> ${ns}`);
+  }
+  function swapCards(s, pm, locs) {
+    const [[s1, i1], [s2, i2]] = locs;
+    const a = s.slots[s1][i1], b = s.slots[s2][i2];
+    s.slots[s1][i1] = b; s.slots[s2][i2] = a;
+    log(s, `  ${cardName(s, pm.card)}: swapped ${cardName(s, a.card)} and ${cardName(s, b.card)}`);
+  }
+  function sabotage(s, pm, locs) {
+    const [si, i] = locs[0];
+    const tc = s.slots[si][i];
+    const n = s.players.length;
+    let removed = 0;
+    for (let k = 0; k < s.config.sabotage_strength; k++) {
+      const victims = s.players.map((_, j) => j).filter((j) => j !== pm.seat && tc.cubes[j] > 0);
+      if (!victims.length) break;
+      let v = victims[0];
+      for (const j of victims) {
+        const kj = [tc.cubes[j], -mod(j - pm.seat, n)], kv = [tc.cubes[v], -mod(v - pm.seat, n)];
+        if (kj[0] > kv[0] || (kj[0] === kv[0] && kj[1] > kv[1])) v = j;
+      }
+      tc.cubes[v] -= 1; s.players[v].supply += 1; removed += 1;
+    }
+    log(s, `  ${cardName(s, pm.card)}: removed ${removed} cube(s) from ${cardName(s, tc.card)}`);
+  }
+  const CARD_RULES = {
+    plain: { targets: noTargets },
+    rally: { targets: rallyTargets, onPlay: rallyPlay },
+    delay: { targets: pick(1), onPlay: wait, resolve: moveCard },
+    rush: { targets: pick(1), onPlay: wait, resolve: moveCard },
+    swap: { targets: pick(2), onPlay: wait, resolve: swapCards },
+    sabotage: { targets: pick(1, true), onPlay: wait, resolve: sabotage },
+  };
 
   function echoLastSlot(s) {
     const Ln = L(s);

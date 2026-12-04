@@ -15,14 +15,28 @@ Round structure (v0):
   3. The start seat moves one to the left.
 
 Every rule here must stay executable by people with cards and cubes.
+
+Race Condition's moments of play (named in the printed rulebook, used by card text, and the
+places an expansion hooks in; see docs/EXPANSIONS.md):
+  start_of_round  _start_round: the scheduler sets the turn order
+  your_turn       step: load (play), fetch (draw) or place locks (commit)
+  when_loaded     CardRule.on_play, after the card's NOW effect
+  end_of_turn     _cpu_tick -> resolve_manipulations: CardRule.resolve for cards that wait
+  execute         _cpu_tick: stack[0] leaves the stack
+  capture         _echo_card: claimant() takes the data
+  decide          _decide: execute or bank
+  program_done    _decide: the register equals the program's output
+  end_of_round    _end_round
+  game_end        _end_game -> _finalize: the final flush, then winners()
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations, combinations_with_replacement
+from typing import Callable
 
-from .cards import MANIPULATIONS, TARGETS_NEEDED, Effect, bits
+from .cards import KINDS, TARGETS_NEEDED, Effect, bits
 from .state import GameState, Pending, TrackCard
 
 
@@ -106,20 +120,8 @@ def legal_actions(state: GameState) -> list[Action]:
             continue
         seen_types.add((ct.name, ct.kind))
         stake = 1 if (cfg.auto_stake and me.supply > 0) else 0
-        if ct.kind == "rally":
-            actions.append(Action("play", card))
-            avail = min(cfg.rally_cubes, me.supply - stake)
-            for p in _placements(open_cards + [card], avail) if avail > 0 else []:
-                actions.append(Action("play", card, p))
-        elif ct.kind in MANIPULATIONS:
-            need = TARGETS_NEEDED[ct.kind]
-            pool = open_cards if ct.kind == "sabotage" else on_track
-            if len(pool) < need:
-                continue
-            for targets in combinations(pool, need):
-                actions.append(Action("play", card, targets))
-        else:
-            actions.append(Action("play", card))
+        for targets in CARD_RULES[ct.kind].targets(state, seat, card, open_cards, on_track, stake):
+            actions.append(Action("play", card, targets))
 
     if len(me.hand) < cfg.hand_limit and (state.deck or state.discard):
         actions.append(Action("draw"))
@@ -208,14 +210,9 @@ def step(state: GameState, action: Action) -> None:
             tc.cubes[seat] = 1
         state.slots[0].append(tc)
         _apply_effect(state, seat, ct.now)
-        if ct.kind == "rally":
-            assert len(action.targets) <= cfg.rally_cubes
-            for t in action.targets:
-                _place(state, seat, t)
-        elif ct.kind in MANIPULATIONS:
-            assert len(action.targets) == TARGETS_NEEDED[ct.kind]
-            assert card not in action.targets
-            state.pending.append(Pending(seat, card, ct.kind, action.targets))
+        on_play = CARD_RULES[ct.kind].on_play
+        if on_play is not None:
+            on_play(state, seat, card, action.targets)
     elif action.kind == "draw":
         _draw(state, seat, cfg.draw_count)
     elif action.kind == "commit":
@@ -264,47 +261,123 @@ def _cpu_tick(state: GameState, seat: int) -> None:
 
 def resolve_manipulations(state: GameState) -> None:
     """Round-end step (a). Public so bots can preview its effect on a copy."""
-    L = state.config.track_length
-    turn_mode = state.config.cpu_cycle == "turn"
     for pm in state.pending:
         locs = [state.find(t) for t in pm.targets]
         if any(loc is None for loc in locs):
             state.stats.manip_fizzled += 1
             _log(state, f"  {state.name(pm.card)} fizzles (target gone)")
             continue
-        if pm.kind in ("delay", "rush") and turn_mode:
-            # program stack: index 0 executes next; delay = one place later
-            q = state.slots[0]
-            _, i = locs[0]  # type: ignore[misc]
-            j = min(len(q) - 1, i + 1) if pm.kind == "delay" else max(0, i - 1)
-            q.insert(j, q.pop(i))
-            _log(state, f"  {state.name(pm.card)}: {state.name(pm.targets[0])} position {i} -> {j}")
-        elif pm.kind in ("delay", "rush"):
-            s, i = locs[0]  # type: ignore[misc]
-            new_s = max(0, s - 1) if pm.kind == "delay" else min(L, s + 1)
-            if new_s != s:
-                tc = state.slots[s].pop(i)
-                state.slots[new_s].append(tc)
-            _log(state, f"  {state.name(pm.card)}: {state.name(pm.targets[0])} slot {s} -> {new_s}")
-        elif pm.kind == "swap":
-            (s1, i1), (s2, i2) = locs  # type: ignore[misc]
-            a, b = state.slots[s1][i1], state.slots[s2][i2]
-            state.slots[s1][i1], state.slots[s2][i2] = b, a
-            _log(state, f"  {state.name(pm.card)}: swapped {state.name(a.card)} and {state.name(b.card)}")
-        elif pm.kind == "sabotage":
-            s, i = locs[0]  # type: ignore[misc]
-            tc = state.slots[s][i]
-            removed = 0
-            for _ in range(state.config.sabotage_strength):
-                victims = [j for j in range(state.num_players) if j != pm.seat and tc.cubes[j] > 0]
-                if not victims:
-                    break
-                v = max(victims, key=lambda j: (tc.cubes[j], -((j - pm.seat) % state.num_players)))
-                tc.cubes[v] -= 1
-                state.players[v].supply += 1
-                removed += 1
-            _log(state, f"  {state.name(pm.card)}: removed {removed} cube(s) from {state.name(tc.card)}")
+        resolve = CARD_RULES[pm.kind].resolve
+        assert resolve is not None, f"{pm.kind} cards do not wait"
+        resolve(state, pm, locs)
     state.pending = []
+
+
+# --------------------------------------------------------------------------
+# Card kinds. Each kind of card says, in one CardRule, which targets it may name, what
+# happens when it is loaded, and (for cards that wait) what happens at the end of the
+# turn. An expansion adds an instruction by adding its kind to cards.KINDS and a rule
+# here, plus the same in web/engine.js; the rest of the engine needs no change.
+# --------------------------------------------------------------------------
+
+Loc = tuple[int, int]               # (slot, index) of a card on the track / program stack
+
+
+@dataclass(frozen=True)
+class CardRule:
+    # targets(state, seat, card, open_cards, on_track, stake): one tuple of target card
+    # ids per legal way to play it; [()] = played with no targets, [] = cannot be played.
+    # open_cards: cards whose locks may still change; on_track: every card in play;
+    # stake: locks the play itself takes from the supply.
+    targets: Callable[[GameState, int, int, list[int], list[int], int], list[tuple[int, ...]]]
+    # on_play(state, seat, card, targets): after the card's NOW effect, when it is loaded.
+    on_play: Callable[[GameState, int, int, tuple[int, ...]], None] | None = None
+    # resolve(state, pending, locations): end of turn, for cards that wait (in play order).
+    resolve: Callable[[GameState, Pending, list[Loc]], None] | None = None
+
+
+def _no_targets(state, seat, card, open_cards, on_track, stake):
+    return [()]
+
+
+def _rally_targets(state, seat, card, open_cards, on_track, stake):
+    avail = min(state.config.rally_cubes, state.players[seat].supply - stake)
+    return [()] + (_placements(open_cards + [card], avail) if avail > 0 else [])
+
+
+def _rally_play(state, seat, card, targets):
+    assert len(targets) <= state.config.rally_cubes
+    for t in targets:
+        _place(state, seat, t)
+
+
+def _pick(need: int, open_only: bool = False):
+    """Name `need` different cards in play (only cards whose locks may change, if open_only)."""
+    def targets(state, seat, card, open_cards, on_track, stake):
+        pool = open_cards if open_only else on_track
+        return list(combinations(pool, need)) if len(pool) >= need else []
+    return targets
+
+
+def _wait(state, seat, card, targets):
+    """Cards that name targets now and act at the end of the turn (or round)."""
+    kind = state.table[card].kind
+    assert len(targets) == TARGETS_NEEDED[kind]
+    assert card not in targets
+    state.pending.append(Pending(seat, card, kind, targets))
+
+
+def _move(state, pm, locs):
+    """delay / rush: one place later or earlier in the program stack (or track slot)."""
+    later = pm.kind == "delay"
+    if state.config.cpu_cycle == "turn":
+        # program stack: index 0 executes next; delay = one place later
+        q = state.slots[0]
+        _, i = locs[0]
+        j = min(len(q) - 1, i + 1) if later else max(0, i - 1)
+        q.insert(j, q.pop(i))
+        _log(state, f"  {state.name(pm.card)}: {state.name(pm.targets[0])} position {i} -> {j}")
+        return
+    s, i = locs[0]
+    new_s = max(0, s - 1) if later else min(state.config.track_length, s + 1)
+    if new_s != s:
+        tc = state.slots[s].pop(i)
+        state.slots[new_s].append(tc)
+    _log(state, f"  {state.name(pm.card)}: {state.name(pm.targets[0])} slot {s} -> {new_s}")
+
+
+def _swap(state, pm, locs):
+    (s1, i1), (s2, i2) = locs
+    a, b = state.slots[s1][i1], state.slots[s2][i2]
+    state.slots[s1][i1], state.slots[s2][i2] = b, a
+    _log(state, f"  {state.name(pm.card)}: swapped {state.name(a.card)} and {state.name(b.card)}")
+
+
+def _sabotage(state, pm, locs):
+    """KILL: remove rival locks, most first (ties: the next seat after the player)."""
+    s, i = locs[0]
+    tc = state.slots[s][i]
+    removed = 0
+    for _ in range(state.config.sabotage_strength):
+        victims = [j for j in range(state.num_players) if j != pm.seat and tc.cubes[j] > 0]
+        if not victims:
+            break
+        v = max(victims, key=lambda j: (tc.cubes[j], -((j - pm.seat) % state.num_players)))
+        tc.cubes[v] -= 1
+        state.players[v].supply += 1
+        removed += 1
+    _log(state, f"  {state.name(pm.card)}: removed {removed} cube(s) from {state.name(tc.card)}")
+
+
+CARD_RULES: dict[str, CardRule] = {
+    "plain": CardRule(_no_targets),
+    "rally": CardRule(_rally_targets, _rally_play),
+    "delay": CardRule(_pick(1), _wait, _move),
+    "rush": CardRule(_pick(1), _wait, _move),
+    "swap": CardRule(_pick(2), _wait, _swap),
+    "sabotage": CardRule(_pick(1, open_only=True), _wait, _sabotage),
+}
+assert set(CARD_RULES) == set(KINDS), "every card kind in cards.KINDS needs a CardRule"
 
 
 def _echo_last_slot(state: GameState) -> None:

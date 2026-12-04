@@ -48,6 +48,14 @@ print the HTML from a browser (margins: none, background graphics: on).
 The digital game deals from the same 40 program cards as the printed deck (`PROGRAM_DECK` in
 `echoes/cards.py`, mirrored in `web/engine.js`); see `docs/RACE_CONDITION.md`.
 
+## Expansions
+
+`docs/EXPANSIONS.md` logs expansion ideas (malware families, new instructions, hardware
+boards, events, solo/co-op, 6 players and wider registers, new goals, a campaign) and the
+hooks kept open for them: card rules as a table (`CARD_RULES`), `register_bits`, expansion
+modules recorded with each game, named moments of play, a set code on printed cards and a
+reserved 6th seat colour.
+
 ## Workshop
 
 `python -m echoes.workshop --games 100 --players 4,5 --bot mcfast` compares the
@@ -109,7 +117,9 @@ home page and counts them in the stats.
   bot, card use and hijack rates, what turns are spent on, game length, survey answers and
   comments. Pick a rules version at the top: `RULES_VERSION` in `echoes/config.py` is stored
   with each game (`1.0` = games before the 40-card printed deck, `1.1` = with it), so a rules
-  change starts a fresh set of numbers. Raise it whenever the rules change.
+  change starts a fresh set of numbers. Raise it whenever the rules change. Games with
+  expansion modules switched on are kept apart the same way (`1.1+events`; see
+  `docs/EXPANSIONS.md`).
 - **Playtest survey:** when a game ends, each human seat's page offers a short survey (fun and
   rule clarity 1-5, length, play again, what was confusing, comments). Guests can answer; the
   answer is saved under the seat's account if it has one. Answers can be changed later.

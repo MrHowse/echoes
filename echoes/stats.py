@@ -33,7 +33,8 @@ def game_record(g, names: dict[int, str]) -> dict | None:
                           locks_left=p.supply, win=i in win, shared=len(win) > 1,
                           place=1 + sum(k > keys[i] for k in keys), **per[i]))
     st = s.stats
-    return dict(id=g.id, preset=g.preset, rules=g.rules, build=g.build, standard=not g.overrides,
+    return dict(id=g.id, preset=g.preset, rules=g.rules, modules=list(s.config.modules), build=g.build,
+                standard=not g.overrides,
                 created=g.created, finished=g.finished, n=s.num_players, turns=len(g.history),
                 minutes=round((g.finished - g.created) / 60, 1) if g.finished else None,
                 humans=sum(x["kind"] == "human" for x in g.seats),
@@ -186,7 +187,7 @@ def survey_summary(sv: list[dict]) -> dict:
 
 # ---- exports ------------------------------------------------------------------------------
 
-SEAT_COLUMNS = ["game", "rules", "build", "standard_settings", "finished", "players", "humans", "turns", "minutes",
+SEAT_COLUMNS = ["game", "rules", "modules", "build", "standard_settings", "finished", "players", "humans", "turns", "minutes",
                 "seat", "kind", "name", "user", "vp", "programs", "locks_left", "place", "win", "shared_win", *SEAT_STATS]
 
 
@@ -196,7 +197,7 @@ def seats_csv(recs: list[dict]) -> str:
     w.writerow(SEAT_COLUMNS)
     for r in recs:
         for x in r["seats"]:
-            w.writerow([r["id"], r["rules"], r["build"], int(r["standard"]), r["finished"], r["n"], r["humans"],
+            w.writerow([r["id"], r["rules"], "+".join(r["modules"]), r["build"], int(r["standard"]), r["finished"], r["n"], r["humans"],
                         r["turns"], r["minutes"], x["seat"], x["kind"], x["name"], x["user"] or "", x["vp"],
                         x["programs"], x["locks_left"], x["place"], int(x["win"]), int(x["shared"]),
                         *(x[k] for k in SEAT_STATS)])

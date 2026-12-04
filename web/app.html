@@ -280,7 +280,7 @@ code{color:var(--fn)}
 const X = Echoes;
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const COLORS = ["var(--A)", "var(--B)", "var(--C)", "var(--D)", "var(--E)"];
+const COLORS = ["var(--A)", "var(--B)", "var(--C)", "var(--D)", "var(--E)", "var(--F)"];   // F: reserved 6th seat
 const BOTNAME = { human: "Human", greedy: "Greedy bot", mcfast: "Monte Carlo bot", mc: "Monte Carlo bot", random: "Random bot" };
 // Online play: the server swaps null for {"token": "..."} (see echoes/server.py).
 const ONLINE = /*__ONLINE__*/null;

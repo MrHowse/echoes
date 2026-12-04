@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from . import pages, stats
 from .accounts import Accounts, clean_survey
 from .bots import BOTS, make_bot
-from .config import RULES_VERSION, GameConfig, race_condition
+from .config import RULES_VERSION, GameConfig, edition, race_condition
 from .engine import Action, step, validate
 from .notify import Notifier, NotifySettings, clean_contact
 from .state import GameState, new_game
@@ -62,10 +62,11 @@ def build_id() -> str:
         return "unknown"
 
 
-def rules_for(preset: str, save_version: int = SAVE_VERSION) -> str:
+def rules_for(preset: str, save_version: int = SAVE_VERSION, modules: tuple[str, ...] = ()) -> str:
+    """The edition a game is played under: rules version plus expansion modules ("1.1+events")."""
     if preset != "race":
-        return "classic"
-    return "1.0" if save_version < 2 else RULES_VERSION
+        return edition("classic", modules)
+    return edition("1.0" if save_version < 2 else RULES_VERSION, modules)
 
 
 def make_config(preset: str, overrides: dict) -> GameConfig:
@@ -83,12 +84,14 @@ class Game:
                  rules: str | None = None, build: str = "", creator: int | None = None):
         self.id, self.preset, self.overrides, self.seed = gid, preset, overrides, seed
         self.base = base                       # address the game was created from, for links
-        self.rules = rules or rules_for(preset)   # rules version, so stats can be split by it
+        config = make_config(preset, overrides)
+        # Edition (rules version + modules), so stats can be split by it.
+        self.rules = rules or rules_for(preset, modules=config.modules)
         self.build, self.creator = build, creator # code version at creation; account that made it
         self.finished: float | None = None
         self.seats, self.admin, self.created = seats, admin, created
         self.store, self.bot_delay = store, bot_delay
-        self.state: GameState = new_game(len(seats), make_config(preset, overrides), seed=seed)
+        self.state: GameState = new_game(len(seats), config, seed=seed)
         self.history: list[Action] = []
         self.version = 0
         self.cond = threading.Condition()

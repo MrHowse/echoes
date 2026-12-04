@@ -9,6 +9,7 @@ const VARIANTS = [
   { preset: "race" }, { preset: "race", sheet_distances: [1, 2], pipeline_depth: 3 },
   { preset: "race", final_cascade: false }, { preset: "race", turn_structure: "hold" },
   { preset: "race", sheet_deck: "all" }, { preset: "race", sheet_distances: [2, 3] },
+  { preset: "race", sheet_deck: "all", register_bits: 5, sheet_distances: [2, 3] },
 ];
 const games = [];
 let g = 0;

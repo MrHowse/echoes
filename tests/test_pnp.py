@@ -76,9 +76,9 @@ def test_documents_build(paper):
     pages = cards.count('<section class="page')
     assert pages == 24 and pages % 2 == 0                        # every front has a back page
     for c in instruction_cards():
-        assert f"// {c.number:02d}/44" in cards
+        assert f"// core {c.number:02d}/44" in cards
     for i in range(1, 41):
-        assert f"// P{i:02d}/40" in cards
+        assert f"// core P{i:02d}/40" in cards
     for doc in (cards, boards_document(paper), rules_document(paper)):
         assert "data:font/woff2;base64," in doc and 'data-skin="github-light"' in doc
         assert f"size:{PAPER[paper][0]}mm {PAPER[paper][1]}mm" in doc
