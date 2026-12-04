@@ -35,6 +35,7 @@ from .bots import BOTS, make_bot
 from .config import GameConfig, race_condition
 from .engine import Action, step, validate
 from .state import GameState, new_game
+from .webtheme import inline_theme, theme_block
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SEAT_KINDS = ("human", "greedy", "mcfast", "mc", "random")
@@ -241,60 +242,71 @@ class Lobby:
 # ---------------------------------------------------------------------------
 
 PAGE_CSS = """<style>
-:root{color-scheme:dark;--pcb:#0d3a2b;--pcb2:#0a2f23;--well:#0a281e;--edge:#2b6b54;--ink:#eef5f0;--mute:#a9c4b8;--led:#3fe0e2;--copper:#c98a4b}
-*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--pcb);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif}
-.wrap{max-width:820px;margin:0 auto;padding:28px max(4vw,16px)}h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
-.sub{color:var(--mute);margin:0 0 22px}.panel{background:var(--well);border:1px solid var(--edge);border-radius:14px;padding:16px;margin-bottom:16px}
-label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}select,input{font:16px Rubik,system-ui,sans-serif;background:var(--pcb2);color:var(--ink);border:1px solid var(--edge);border-radius:8px;min-height:42px;padding:0 10px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.btn{font:600 16px Rubik,system-ui,sans-serif;min-height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--led);background:var(--led);color:#04282a;cursor:pointer}
-.link{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid #ffffff18}.link code{font:13px "IBM Plex Mono",ui-monospace,monospace;overflow-wrap:anywhere;color:var(--led)}
-.err{color:#ffb4a8}a{color:var(--led)}.note{color:var(--mute);font-size:14px}
+*{box-sizing:border-box;min-width:0}body{margin:0;font-size:15px;line-height:1.55}
+.wrap{max-width:860px;margin:0 auto;padding:24px max(4vw,16px)}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+h1{font-size:clamp(22px,4vw,32px);line-height:1.15;margin:0;font-weight:800}h1 .k{font-weight:500}
+.sub{margin:4px 0 0;font-size:14px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--var)}
+select,input{font:14px var(--mono);background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;min-height:40px;padding:0 10px}
+select:focus-visible,input:focus-visible,.btn:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.btn{font:700 15px var(--mono);min-height:44px;padding:0 18px;border-radius:6px;border:1px solid var(--btn);background:var(--btn);color:var(--btn-fg);cursor:pointer}
+.link{display:grid;grid-template-columns:6em minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.link code{font-size:13px;overflow-wrap:anywhere;color:var(--str)}.link b{color:var(--var);font-weight:500}
+.err{color:var(--bad)}a{color:var(--accent)}.note{color:var(--muted);font-size:13px}
 </style>"""
-FONTS = ('<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800'
-         '&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">')
-SEAT_LABEL = {"human": "Human", "greedy": "Greedy bot (quick)", "mcfast": "Monte Carlo bot",
-              "mc": "Monte Carlo bot (strong, slow)", "random": "Random bot", "": "Empty"}
+
+
+def top(title: str, sub: str = "") -> str:
+    """Page heading in the board's style, with the theme picker."""
+    return (f'<div class="top"><div><h1>{title}</h1>{f"<p class=sub>{sub}</p>" if sub else ""}</div>'
+            '<label style="flex-direction:row;align-items:center;gap:6px">theme:<select data-skin-picker></select></label></div>')
+
+
+SEAT_LABEL = {"human": "human", "greedy": "greedy bot (quick)", "mcfast": "Monte Carlo bot",
+              "mc": "Monte Carlo bot (strong, slow)", "random": "random bot", "": "empty"}
 
 
 def page(title: str, body: str) -> bytes:
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title>'
-            f'{FONTS}{PAGE_CSS}</head><body><div class="wrap">{body}</div></body></html>').encode()
+            f'{theme_block()}{PAGE_CSS}</head><body><div class="wrap">{body}</div></body></html>').encode()
 
 
 def new_game_form(error: str = "", need_password: bool = False) -> bytes:
     defaults = ["human", "human", "greedy", ""]
     seats = "".join(
-        f'<div><label>Seat {chr(65 + i)}<select name="seat{i}">'
+        f'<div><label style="color:var(--{chr(65 + i)})">seat {chr(65 + i)}<select name="seat{i}">'
         + "".join(f'<option value="{k}"{" selected" if k == (defaults + [""])[i] else ""}>{v}</option>'
                   for k, v in SEAT_LABEL.items())
-        + f'</select></label><label style="margin-top:6px">Name<input name="name{i}" maxlength="24" '
+        + f'</select></label><label style="margin-top:6px">name<input name="name{i}" maxlength="24" '
           f'placeholder="optional"></label></div>' for i in range(5))
-    pw = ('<label style="margin-top:12px">Server password<input name="password" type="password" '
+    pw = ('<label style="margin-top:12px">password <span class="c">// set by whoever runs the server</span><input name="password" type="password" '
           'required></label>') if need_password else ""
     err = f'<p class="err">{html.escape(error)}</p>' if error else ""
     return page("New online game", f"""
-<h1>Race Condition online</h1><p class="sub">Create a game, then send each player their own secret link.</p>
+{top('<span class="k">new</span> Game<span class="dim">()</span>', '<span class="c">// Race Condition online: create a game, then send each player their own secret link</span>')}
 <form class="panel" method="post" action="/new">
-  <label style="margin-bottom:12px">Game<select name="preset"><option value="race">Race Condition</option>
+  <label style="margin-bottom:12px">game<select name="preset"><option value="race">Race Condition</option>
   <option value="classic">Contested Echoes (classic)</option></select></label>
   <div class="grid">{seats}</div>{pw}{err}
-  <p class="note">Bots are played by the server, so a game with bots keeps moving even when nobody has it open.</p>
-  <button class="btn" type="submit">Create game</button>
+  <p class="c">// bots are played by the server, so a game with bots keeps moving even when nobody has it open</p>
+  <button class="btn" type="submit">create_game()</button>
 </form>""")
 
 
 def admin_page(g: Game, base: str) -> bytes:
     rows = "".join(
-        f'<div class="link"><b>Seat {chr(65 + i)}</b><span>{html.escape(s["name"]) or SEAT_LABEL.get(s["kind"], s["kind"])} '
-        + (f'<span class="note">(human)</span>' if s["kind"] == "human" else "") + '</span>'
+        f'<div class="link"><b style="color:var(--{chr(65 + i)})">seat {chr(65 + i)}</b><span>{html.escape(s["name"]) or SEAT_LABEL.get(s["kind"], s["kind"])} '
+        + (f'<span class="c">// human</span>' if s["kind"] == "human" else "") + '</span>'
         + (f'<span></span><code>{html.escape(base)}/play/{s["token"]}</code>' if s["kind"] == "human" else "")
         + "</div>" for i, s in enumerate(g.seats))
     st = g.state
-    status = "Game over" if st.game_over else f"Round {st.round}, waiting for seat {chr(65 + st.current)}"
+    status = "game over" if st.game_over else f"round {st.round}, waiting for seat {chr(65 + st.current)}"
     return page("Game links", f"""
-<h1>Game {g.id}</h1><p class="sub">{status}. Keep this page's address private: it is the only place these links are listed.</p>
-<div class="panel"><p class="note" style="margin-top:0">Send each human player their own link, privately. Anyone with a link plays that seat.</p>{rows}</div>""")
+{top(f'game <span class="n">{g.id}</span>', f'<span class="c">// {status}. Keep this page\'s address private: it is the only place these links are listed.</span>')}
+<div class="panel"><p class="c" style="margin-top:0">// send each human player their own link, privately: anyone with a link plays that seat</p>{rows}</div>""")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -428,7 +440,7 @@ def board_html(token: str) -> bytes:
     app = (WEB / "app.html").read_text()
     engine = (WEB / "engine.js").read_text()
     online = json.dumps({"token": token})
-    doc = app.replace("/*__ENGINE__*/", engine).replace("/*__ONLINE__*/null", online)
+    doc = inline_theme(app).replace("/*__ENGINE__*/", engine).replace("/*__ONLINE__*/null", online)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             'content="width=device-width,initial-scale=1"></head><body>' + doc + "</body></html>").encode()
 

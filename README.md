@@ -22,6 +22,13 @@ board. `python web/build.py` inlines them into `web/dist/contested-echoes.html`
 (open it in any browser). After any rule change, update both engines and re-record
 the parity fixtures: `node web/parity.js > tests/fixtures/parity.json`, then pytest.
 
+Look: every page (board, guide, server pages) shares `web/theme.css` and `web/theme.js`:
+editor colour themes (GitHub, Solarized, VS Code, Xcode light) chosen per browser, and the
+Monaspace fonts (Neon, Radon for comments; SIL OFL, `web/fonts/OFL.txt`) with code ligatures.
+Pages carry a `<!--theme--><!--/theme-->` marker that `python web/build.py` (and the server)
+fills with the theme and the fonts inlined, so each built page stays a single file. The build
+also refreshes the theme inside `docs/guide/race-condition-guide.html`.
+
 ## Workshop
 
 `python -m echoes.workshop --games 100 --players 4,5 --bot mcfast` compares the

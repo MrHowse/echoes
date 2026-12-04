@@ -1,0 +1,48 @@
+/* Race Condition: shared editor themes + Monaspace (board, guide, server pages).
+   Fonts: Monaspace Neon (text) and Radon (comments) by GitHub Next, v1.400, SIL OFL 1.1
+   (web/fonts/OFL.txt), cut down to Latin, punctuation, arrows, maths and box drawing.
+   Colours, by source:
+     GitHub Light/Dark Default, Solarized Light/Dark: theme files in the tm-themes npm package 1.12.12
+     VS Code Light/Dark Modern (UI) + Light+/Dark+ (syntax): microsoft/vscode extensions/theme-defaults
+     Xcode (light only): syntax colours from highlight.js 11.12 styles/xcode.css; greys derived here
+   Tokens: --bg page, --panel, --card, --line border, --fg, --muted, --faint, --accent (focus, links),
+   --btn/--btn-fg primary button, syntax --kw --fn --str --num --com --var --type --tag,
+   seats --A..--E, states --ok --bad --warn. web/theme.js sets data-skin on <html>. */
+@font-face{font-family:"Monaspace Neon";src:url(fonts/monaspace-neon.woff2) format("woff2");font-weight:300 800;font-display:swap}
+@font-face{font-family:"Monaspace Radon";src:url(fonts/monaspace-radon.woff2) format("woff2");font-weight:300 600;font-display:swap}
+
+:root,:root[data-skin=github-light]{color-scheme:light;--bg:#ffffff;--panel:#f6f8fa;--card:#ffffff;--line:#d0d7de;--fg:#1f2328;--muted:#656d76;--faint:#8c959f;--accent:#0969da;--btn:#1f883d;--btn-fg:#ffffff;
+  --kw:#cf222e;--fn:#8250df;--str:#0a3069;--num:#0550ae;--com:#6e7781;--var:#953800;--type:#953800;--tag:#116329;
+  --A:#cf222e;--B:#0969da;--C:#953800;--D:#8250df;--E:#116329;--ok:#116329;--bad:#cf222e;--warn:#953800}
+:root[data-skin=github-dark]{color-scheme:dark;--bg:#0d1117;--panel:#161b22;--card:#0d1117;--line:#30363d;--fg:#e6edf3;--muted:#7d8590;--faint:#6e7681;--accent:#2f81f7;--btn:#238636;--btn-fg:#ffffff;
+  --kw:#ff7b72;--fn:#d2a8ff;--str:#a5d6ff;--num:#79c0ff;--com:#8b949e;--var:#ffa657;--type:#ffa657;--tag:#7ee787;
+  --A:#ff7b72;--B:#58a6ff;--C:#d29922;--D:#bc8cff;--E:#3fb950;--ok:#3fb950;--bad:#f85149;--warn:#d29922}
+:root[data-skin=solarized-light]{color-scheme:light;--bg:#fdf6e3;--panel:#eee8d5;--card:#fdf6e3;--line:#ddd6c1;--fg:#586e75;--muted:#657b83;--faint:#93a1a1;--accent:#268bd2;--btn:#073642;--btn-fg:#fdf6e3;
+  --kw:#859900;--fn:#268bd2;--str:#2aa198;--num:#d33682;--com:#93a1a1;--var:#b58900;--type:#cb4b16;--tag:#268bd2;
+  --A:#dc322f;--B:#268bd2;--C:#b58900;--D:#d33682;--E:#859900;--ok:#859900;--bad:#dc322f;--warn:#cb4b16}
+:root[data-skin=solarized-dark]{color-scheme:dark;--bg:#002b36;--panel:#00212b;--card:#002b36;--line:#0f4a58;--fg:#93a1a1;--muted:#839496;--faint:#657b83;--accent:#268bd2;--btn:#2aa198;--btn-fg:#002b36;
+  --kw:#859900;--fn:#268bd2;--str:#2aa198;--num:#d33682;--com:#657b83;--var:#b58900;--type:#cb4b16;--tag:#268bd2;
+  --A:#dc322f;--B:#268bd2;--C:#b58900;--D:#d33682;--E:#859900;--ok:#859900;--bad:#dc322f;--warn:#cb4b16}
+:root[data-skin=vscode-light]{color-scheme:light;--bg:#ffffff;--panel:#f8f8f8;--card:#ffffff;--line:#cecece;--fg:#3b3b3b;--muted:#616161;--faint:#6e7681;--accent:#005fb8;--btn:#005fb8;--btn-fg:#ffffff;
+  --kw:#0000ff;--fn:#795e26;--str:#a31515;--num:#098658;--com:#008000;--var:#001080;--type:#267f99;--tag:#800000;
+  --A:#a31515;--B:#0000ff;--C:#795e26;--D:#af00db;--E:#098658;--ok:#008000;--bad:#a31515;--warn:#795e26}
+:root[data-skin=vscode-dark]{color-scheme:dark;--bg:#1f1f1f;--panel:#181818;--card:#1f1f1f;--line:#3c3c3c;--fg:#cccccc;--muted:#9d9d9d;--faint:#6e7681;--accent:#4daafc;--btn:#0078d4;--btn-fg:#ffffff;
+  --kw:#569cd6;--fn:#dcdcaa;--str:#ce9178;--num:#b5cea8;--com:#6a9955;--var:#9cdcfe;--type:#4ec9b0;--tag:#569cd6;
+  --A:#ce9178;--B:#569cd6;--C:#dcdcaa;--D:#c586c0;--E:#4ec9b0;--ok:#6a9955;--bad:#f85149;--warn:#dcdcaa}
+:root[data-skin=xcode-light]{color-scheme:light;--bg:#ffffff;--panel:#f5f5f7;--card:#ffffff;--line:#d2d2d7;--fg:#000000;--muted:#5c5c66;--faint:#8e8e93;--accent:#0e0eff;--btn:#0e0eff;--btn-fg:#ffffff;
+  --kw:#aa0d91;--fn:#5c2699;--str:#c41a16;--num:#1c00cf;--com:#007400;--var:#3f6e74;--type:#5c2699;--tag:#aa0d91;
+  --A:#c41a16;--B:#1c00cf;--C:#836c28;--D:#aa0d91;--E:#007400;--ok:#007400;--bad:#c41a16;--warn:#836c28}
+/* no script: follow the device */
+@media (prefers-color-scheme:dark){:root:not([data-skin]){color-scheme:dark;--bg:#0d1117;--panel:#161b22;--card:#0d1117;--line:#30363d;--fg:#e6edf3;--muted:#7d8590;--faint:#6e7681;--accent:#2f81f7;--btn:#238636;--btn-fg:#ffffff;
+  --kw:#ff7b72;--fn:#d2a8ff;--str:#a5d6ff;--num:#79c0ff;--com:#8b949e;--var:#ffa657;--type:#ffa657;--tag:#7ee787;
+  --A:#ff7b72;--B:#58a6ff;--C:#d29922;--D:#bc8cff;--E:#3fb950;--ok:#3fb950;--bad:#f85149;--warn:#d29922}}
+
+:root{--mono:"Monaspace Neon",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--hand:"Monaspace Radon","Monaspace Neon",ui-monospace,monospace;--sel:color-mix(in srgb,var(--accent) 22%,transparent);--tint:color-mix(in srgb,var(--fg) 5%,transparent)}
+html{background:var(--bg)}
+body{background:var(--bg);color:var(--fg);font-family:var(--mono);font-feature-settings:"calt","liga","ss01","ss02","ss03","ss04","ss09";font-variant-ligatures:common-ligatures contextual}
+::selection{background:var(--sel)}
+code,kbd,pre,input,select,button,textarea{font-family:inherit;font-feature-settings:inherit}
+/* syntax roles, usable anywhere */
+.c,.cm{font-family:var(--hand);color:var(--com);font-weight:400}
+.k{color:var(--kw)}.f{color:var(--fn)}.s{color:var(--str)}.n{color:var(--num)}.v{color:var(--var)}.t{color:var(--type)}.g{color:var(--tag)}.dim{color:var(--faint)}
+.skinpick{font:13px var(--mono);background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;min-height:34px;padding:0 6px;max-width:100%}

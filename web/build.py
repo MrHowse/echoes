@@ -1,14 +1,26 @@
-"""Inline web/engine.js into web/app.html -> web/dist/contested-echoes.html.
+"""Build the self-contained pages.
 
   python web/build.py
+
+- web/app.html + web/engine.js + theme -> web/dist/contested-echoes.html
+- refreshes the inlined theme inside docs/guide/race-condition-guide.html (in place)
 """
 
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
-html = (HERE / "app.html").read_text()
-engine = (HERE / "engine.js").read_text()
+sys.path.insert(0, str(HERE.parent))
+from echoes.webtheme import inline_theme  # noqa: E402
+
+html = (HERE / "app.html").read_text(encoding="utf-8")
+engine = (HERE / "engine.js").read_text(encoding="utf-8")
 out = HERE / "dist" / "contested-echoes.html"
 out.parent.mkdir(exist_ok=True)
-out.write_text(html.replace("/*__ENGINE__*/", engine))
+out.write_text(inline_theme(html).replace("/*__ENGINE__*/", engine), encoding="utf-8")
 print(f"wrote {out} ({out.stat().st_size // 1024} KB)")
+
+guide = HERE.parent / "docs" / "guide" / "race-condition-guide.html"
+if guide.exists() and "<!--theme-->" in guide.read_text(encoding="utf-8"):
+    guide.write_text(inline_theme(guide.read_text(encoding="utf-8")), encoding="utf-8")
+    print(f"refreshed theme in {guide} ({guide.stat().st_size // 1024} KB)")
