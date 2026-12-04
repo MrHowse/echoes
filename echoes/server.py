@@ -12,6 +12,9 @@ How it works
 - Moves are POSTed and checked against the legal moves; updates are pushed to every open
   page with Server-Sent Events, so live play and slow play (days) both work.
 - Every game is saved as JSON (seed + move list) and replayed on restart.
+- Turn notifications (echoes/notify.py): players who leave their contact details on their
+  seat page get one email or ntfy push when a turn has waited a few minutes without them,
+  and one reminder a day later.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from urllib.parse import parse_qs
 from .bots import BOTS, make_bot
 from .config import GameConfig, race_condition
 from .engine import Action, step, validate
+from .notify import Notifier, NotifySettings, clean_contact
 from .state import GameState, new_game
 from .webtheme import inline_theme, theme_block
 
@@ -54,8 +58,9 @@ class Game:
     """One game: authoritative state, its seats and its move history."""
 
     def __init__(self, gid: str, preset: str, overrides: dict, seed: int, seats: list[dict],
-                 admin: str, created: float, store: Path | None, bot_delay: float):
+                 admin: str, created: float, store: Path | None, bot_delay: float, base: str = ""):
         self.id, self.preset, self.overrides, self.seed = gid, preset, overrides, seed
+        self.base = base                       # address the game was created from, for links
         self.seats, self.admin, self.created = seats, admin, created
         self.store, self.bot_delay = store, bot_delay
         self.state: GameState = new_game(len(seats), make_config(preset, overrides), seed=seed)
@@ -65,12 +70,19 @@ class Game:
         self.bots = {i: make_bot(s["kind"]) for i, s in enumerate(seats) if s["kind"] != "human"}
         self.bot_rng = random.Random(seed * 7919 + 1)
         self._bot_thread: threading.Thread | None = None
+        # notifications: whose turn since when, who has the page open, when they last did
+        self.notifier: Notifier | None = None
+        self.public_url: str | None = None
+        self.turn: dict | None = dict(seat=self.state.current, since=created, sent=False, reminded=False)
+        self.watchers = [0] * len(seats)
+        self.last_seen = [0.0] * len(seats)
+        self.last_test = [0.0] * len(seats)
 
     # ---- persistence ------------------------------------------------------
     def to_json(self) -> dict:
         return dict(id=self.id, preset=self.preset, overrides=self.overrides, seed=self.seed,
-                    seats=self.seats, admin=self.admin, created=self.created,
-                    history=[[a.kind, a.card, list(a.targets)] for a in self.history])
+                    seats=self.seats, admin=self.admin, created=self.created, base=self.base,
+                    turn=self.turn, history=[[a.kind, a.card, list(a.targets)] for a in self.history])
 
     def save(self) -> None:
         if self.store is None:
@@ -83,12 +95,14 @@ class Game:
     @classmethod
     def from_json(cls, d: dict, store: Path | None, bot_delay: float) -> Game:
         g = cls(d["id"], d["preset"], d["overrides"], d["seed"], d["seats"], d["admin"],
-                d["created"], store, bot_delay)
+                d["created"], store, bot_delay, d.get("base", ""))
         for kind, card, targets in d["history"]:
             a = Action(kind, card, tuple(targets))
             step(g.state, a)
             g.history.append(a)
         g.version = len(g.history)
+        g.turn = d.get("turn") or (None if g.state.game_over else
+                                   dict(seat=g.state.current, since=time.time(), sent=False, reminded=False))
         return g
 
     # ---- moves ------------------------------------------------------------
@@ -118,6 +132,7 @@ class Game:
         step(self.state, a)
         self.history.append(a)
         self.version += 1
+        self._track_turn()
         self.save()
         self.cond.notify_all()
         self._ensure_bots()
@@ -145,6 +160,108 @@ class Game:
             with self.cond:
                 if self.version == version:
                     self._apply(action)
+
+    # ---- notifications ------------------------------------------------------
+    def _track_turn(self) -> None:  # caller holds self.cond
+        s = self.state
+        if s.game_over:
+            if self.turn is not None:
+                self.turn = None
+                self._game_over_notice()
+        elif self.turn is None or self.turn["seat"] != s.current:
+            self.turn = dict(seat=s.current, since=time.time(), sent=False, reminded=False)
+
+    def link(self, seat: int) -> str | None:
+        base = (self.public_url or self.base or "").rstrip("/")
+        return f"{base}/play/{self.seats[seat]['token']}" if base else None
+
+    def _label(self, seat: int) -> str:
+        return f"game {self.id} seat {chr(65 + seat)}"
+
+    def _virus(self, seat: int) -> str:
+        return ("Virus " if self.preset == "race" else "Player ") + chr(65 + seat)
+
+    def _absent(self, seat: int, now: float, gap: float) -> bool:
+        return self.watchers[seat] == 0 and now - self.last_seen[seat] >= gap
+
+    def _send(self, seat: int, subject: str, text: str) -> list[str]:
+        contact = self.seats[seat].get("notify") or {}
+        if self.notifier is None or not contact:
+            return []
+        return self.notifier.send(contact, subject, text, self.link(seat), self._label(seat))
+
+    def check_notify(self, now: float) -> None:
+        """Called every few seconds: notify an absent player whose turn has been waiting."""
+        if self.notifier is None:
+            return
+        cfg = self.notifier.settings
+        with self.cond:
+            t, s = self.turn, self.state
+            if t is None or s.game_over or self.seats[t["seat"]]["kind"] != "human":
+                return
+            seat, waited = t["seat"], now - t["since"]
+            if not self.seats[seat].get("notify") or not self._absent(seat, now, cfg.delay):
+                return
+            hours = waited / 3600
+            what = "decide what to do with captured data" if s.decisions else "make your move"
+            if cfg.remind and not t["reminded"] and waited >= cfg.remind:
+                t["sent"] = t["reminded"] = True
+                self._send(seat, f"Still your move in Race Condition (game {self.id})",
+                           f"Reminder: it has been your turn for about {hours:.0f} hours. "
+                           f"You are {self._virus(seat)}, round {s.round} of {s.config.rounds}. "
+                           f"The others are waiting for you to {what}.")
+                self.save()
+            elif not t["sent"] and waited >= cfg.delay:
+                t["sent"] = True
+                self._send(seat, f"Your move in Race Condition (game {self.id})",
+                           f"It is your turn: {what}. You are {self._virus(seat)}, "
+                           f"round {s.round} of {s.config.rounds}.")
+                self.save()
+
+    def _game_over_notice(self) -> None:  # caller holds self.cond
+        from .engine import winners
+        if self.notifier is None:
+            return
+        w = winners(self.state)
+        name = lambda i: f"{self._virus(i)} ({self.seats[i]['name'] or self.seats[i]['kind']})"
+        result = (f"{name(w[0])} wins" if len(w) == 1 else "Shared win: " + " and ".join(map(name, w)))
+        scores = ", ".join(f"{chr(65 + i)} {p.vp} VP" for i, p in enumerate(self.state.players))
+        now = time.time()
+        for i, seat in enumerate(self.seats):
+            if seat["kind"] == "human" and self._absent(i, now, 0):
+                self._send(i, f"Game over in Race Condition (game {self.id})", f"{result}. Final scores: {scores}.")
+
+    def set_contact(self, seat: int, email, topic) -> str | None:
+        if self.notifier is None:
+            return "Notifications are off on this server."
+        got = clean_contact(email, topic, self.notifier.settings)
+        if isinstance(got, str):
+            return got
+        with self.cond:
+            if got:
+                self.seats[seat]["notify"] = got
+            else:
+                self.seats[seat].pop("notify", None)
+            self.save()
+        return None
+
+    def send_test(self, seat: int) -> tuple[list[str], str | None]:
+        now = time.time()
+        with self.cond:
+            if now - self.last_test[seat] < 60:
+                return [], "Wait a minute between test messages."
+            if not self.seats[seat].get("notify"):
+                return [], "Save an email address or ntfy topic first."
+            self.last_test[seat] = now
+            used = self._send(seat, f"Test from Race Condition (game {self.id})",
+                              f"Notifications for {self._virus(seat)} work. You will hear from the server when "
+                              f"it is your turn and you have not had the game open for a few minutes.")
+        return used, None
+
+    def watch(self, seat: int, on: bool) -> None:
+        with self.cond:
+            self.watchers[seat] += 1 if on else -1
+            self.last_seen[seat] = time.time()
 
     # ---- what one seat may see --------------------------------------------
     def view(self, seat: int) -> dict:
@@ -180,16 +297,21 @@ class Game:
                 sheets=[sheet(i) for i in range(s.num_players)], sheetDeck=[],
                 decisions=[[d[0], d[1]] for d in s.decisions],
             )
+            notify = None
+            if self.notifier is not None:     # this seat's own contact details only
+                notify = dict(self.notifier.settings.public(), **(self.seats[seat].get("notify") or {}))
             return dict(gameId=self.id, version=self.version, seat=seat, n=s.num_players,
-                        preset=self.preset, overrides=self.overrides,
+                        preset=self.preset, overrides=self.overrides, notify=notify,
                         seats=[dict(kind=x["kind"], name=x["name"]) for x in self.seats], state=state)
 
 
 class Lobby:
     """All games on this server, found by their secret tokens."""
 
-    def __init__(self, store: Path | None, bot_delay: float = 1.2):
+    def __init__(self, store: Path | None, bot_delay: float = 1.2, notifier: Notifier | None = None,
+                 public_url: str | None = None, tick: float | None = 15.0):
         self.store, self.bot_delay = store, bot_delay
+        self.notifier, self.public_url = notifier, public_url
         self.games: dict[str, Game] = {}
         self.tokens: dict[str, tuple[Game, int | None]] = {}   # None = the creator's admin link
         self.lock = threading.Lock()
@@ -203,15 +325,30 @@ class Lobby:
             for g in self.games.values():
                 with g.cond:
                     g._ensure_bots()
+        if notifier is not None and tick:
+            threading.Thread(target=self._tick_loop, args=(tick,), daemon=True).start()
+
+    def _tick_loop(self, every: float) -> None:
+        while True:
+            time.sleep(every)
+            self.tick(time.time())
+
+    def tick(self, now: float) -> None:
+        for g in list(self.games.values()):
+            try:
+                g.check_notify(now)
+            except Exception as e:   # one bad game must not stop the others
+                print(f"notify check failed for game {g.id}: {e}")
 
     def _index(self, g: Game) -> None:
+        g.notifier, g.public_url = self.notifier, self.public_url
         self.games[g.id] = g
         self.tokens[g.admin] = (g, None)
         for i, s in enumerate(g.seats):
             self.tokens[s["token"]] = (g, i)
 
     def create(self, preset: str, seats: list[tuple[str, str]], overrides: dict | None = None,
-               seed: int | None = None) -> Game:
+               seed: int | None = None, base: str = "") -> Game:
         if preset not in ("race", "classic"):
             raise ValueError("unknown game")
         if not 2 <= len(seats) <= 5:
@@ -223,7 +360,7 @@ class Lobby:
                      token=secrets.token_urlsafe(18)) for k, n in seats]
         g = Game(secrets.token_hex(4), preset, overrides or {},
                  seed if seed is not None else secrets.randbelow(2**31 - 1) + 1,
-                 rows, secrets.token_urlsafe(18), time.time(), self.store, self.bot_delay)
+                 rows, secrets.token_urlsafe(18), time.time(), self.store, self.bot_delay, base)
         with self.lock:
             self._index(g)
         with g.cond:
@@ -314,6 +451,7 @@ class Handler(BaseHTTPRequestHandler):
     password: str | None = None
     public_url: str | None = None
     server_version = "RaceCondition/1"
+    ping = 20.0          # seconds between keep-alives; a closed tab is noticed at the next one
 
     def log_message(self, fmt, *args):  # quieter log, no tokens
         path = re.sub(r"/(play|api|game)/[A-Za-z0-9_-]+", r"/\1/<token>", self.path)
@@ -383,11 +521,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
         last = -1
+        game.watch(seat, True)
         try:
             while True:
                 with game.cond:
                     if game.version == last:
-                        game.cond.wait(timeout=20)
+                        game.cond.wait(timeout=self.ping)
                     changed = game.version != last
                 if changed:
                     v = game.view(seat)
@@ -398,6 +537,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             return
+        finally:
+            game.watch(seat, False)
 
     # ---- POST ----
     def do_POST(self):
@@ -413,10 +554,26 @@ class Handler(BaseHTTPRequestHandler):
             seats = [(form.get(f"seat{i}", ""), form.get(f"name{i}", "")) for i in range(5)]
             seats = [s for s in seats if s[0]]
             try:
-                g = self.lobby.create(form.get("preset", "race"), seats)
+                g = self.lobby.create(form.get("preset", "race"), seats, base=self.base_url())
             except ValueError as e:
                 return self.send(400, new_game_form(str(e), bool(self.password)))
             return self.send(303, b"", extra={"Location": f"/game/{g.admin}"})
+        if len(parts) == 3 and parts[0] == "api" and parts[2] in ("notify", "notify-test"):
+            hit = self.lobby.find(parts[1])
+            if not hit or hit[1] is None:
+                return self.json(404, {"error": "unknown link"})
+            game, seat = hit
+            if parts[2] == "notify-test":
+                used, err = game.send_test(seat)
+                return self.json(409, {"error": err}) if err else self.json(200, {"sent": used})
+            try:
+                req = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                return self.json(400, {"error": "bad request"})
+            if not isinstance(req, dict):
+                return self.json(400, {"error": "bad request"})
+            err = game.set_contact(seat, req.get("email"), req.get("ntfy"))
+            return self.json(409, {"error": err}) if err else self.json(200, game.view(seat))
         if len(parts) == 3 and parts[0] == "api" and parts[2] == "action":
             hit = self.lobby.find(parts[1])
             if not hit or hit[1] is None:
@@ -446,8 +603,11 @@ def board_html(token: str) -> bytes:
 
 
 def serve(host: str, port: int, store: Path | None, password: str | None, public_url: str | None,
-          bot_delay: float) -> ThreadingHTTPServer:
-    Handler.lobby = Lobby(store, bot_delay)
+          bot_delay: float, notify: NotifySettings | None = None) -> ThreadingHTTPServer:
+    notify = notify or NotifySettings()
+    tick = min(15.0, max(1.0, notify.delay / 4))     # check often enough for short delays
+    Handler.lobby = Lobby(store, bot_delay, Notifier(notify), public_url, tick)
+    Handler.ping = min(20.0, max(1.0, notify.delay / 4))
     Handler.password = password
     Handler.public_url = public_url
     httpd = ThreadingHTTPServer((host, port), Handler)
@@ -465,10 +625,26 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--public-url", default=os.environ.get("RACE_PUBLIC_URL"),
                     help="address players use, e.g. https://race.example.com (for the links shown)")
     ap.add_argument("--bot-delay", type=float, default=1.2, help="seconds a bot waits before moving")
+    env = os.environ.get
+    n = ap.add_argument_group("turn notifications")
+    n.add_argument("--notify-delay", type=float, default=3, help="minutes into a turn before an absent player is notified")
+    n.add_argument("--remind-after", type=float, default=24, help="hours into a turn for one reminder (0 = none)")
+    n.add_argument("--ntfy-server", default=env("RACE_NTFY_SERVER", "https://ntfy.sh"), help="'' turns ntfy off")
+    n.add_argument("--smtp-host", default=env("RACE_SMTP_HOST"), help="mail server; email is off without it")
+    n.add_argument("--smtp-port", type=int, default=int(env("RACE_SMTP_PORT", 587)))
+    n.add_argument("--smtp-security", choices=("starttls", "ssl", "none"), default=env("RACE_SMTP_SECURITY", "starttls"))
+    n.add_argument("--smtp-user", default=env("RACE_SMTP_USER"))
+    n.add_argument("--smtp-from", default=env("RACE_SMTP_FROM"), help="sender address, e.g. Race Condition <games@example.com>")
     args = ap.parse_args(argv)
+    notify = NotifySettings(delay=args.notify_delay * 60, remind=args.remind_after * 3600,
+                            smtp_host=args.smtp_host, smtp_port=args.smtp_port, smtp_security=args.smtp_security,
+                            smtp_user=args.smtp_user, smtp_password=env("RACE_SMTP_PASSWORD"),
+                            smtp_from=args.smtp_from, ntfy_server=args.ntfy_server or None)
     httpd = serve(args.host, args.port, Path(args.data) if args.data else None, args.password,
-                  args.public_url, args.bot_delay)
+                  args.public_url, args.bot_delay, notify)
     print(f"Race Condition server on http://{args.host}:{args.port}  (Ctrl+C to stop)")
+    print(f"notifications: email {'on' if notify.email_ok else 'off'}, ntfy {'on (' + notify.ntfy_server + ')' if notify.ntfy_ok else 'off'}, "
+          f"after {args.notify_delay:g} min, reminder after {args.remind_after:g} h")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

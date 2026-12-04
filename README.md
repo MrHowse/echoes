@@ -59,3 +59,36 @@ python -m echoes.server --host 0.0.0.0 --port 8000 --password CHANGE-ME --public
   `--public-url` makes the admin page print links with your public address.
 - `PORT`, `RACE_PASSWORD` and `RACE_PUBLIC_URL` can be set as environment variables
   instead of flags.
+
+### Turn notifications (slow games)
+
+Each player sets these up on their own seat page under `// notify me when it's my turn`:
+
+- **Browser alert:** a desktop notification and sound when their turn starts while the game
+  tab is open in the background. Needs HTTPS (or localhost). Phones generally need email or ntfy.
+- **Email** (if the server has a mail account) and **ntfy** push (free ntfy app; the page makes
+  a long random topic to subscribe to). If it has been a player's turn for `--notify-delay`
+  minutes (default 3) and they have not had the game open for that long, the server sends one
+  message with their seat link, plus one reminder after `--remind-after` hours (default 24,
+  0 = none). Players who still have the page open are not messaged. Absent players also get the
+  result when the game ends. `send_test()` checks the set-up (once a minute at most).
+
+```bash
+RACE_SMTP_PASSWORD='...' python -m echoes.server --host 0.0.0.0 --password CHANGE-ME \
+  --public-url https://games.example.org \
+  --smtp-host smtp.example.org --smtp-port 587 --smtp-user games@example.org \
+  --smtp-from "Race Condition <games@example.org>"
+```
+
+- Email is off unless `--smtp-host` and `--smtp-from` are set. `--smtp-security` is `starttls`
+  (port 587, default), `ssl` (port 465) or `none` (a local relay). The password is read only
+  from the `RACE_SMTP_PASSWORD` environment variable, never a flag. Every `--smtp-*` flag also
+  has a `RACE_SMTP_*` environment variable. Check your mail provider's documentation for its
+  SMTP host and port; many require an app password rather than the account password.
+- ntfy uses the public `https://ntfy.sh` by default; `--ntfy-server https://ntfy.example.org`
+  points at a self-hosted one and `--ntfy-server ''` turns ntfy off. On ntfy.sh anyone who knows
+  a topic name can read it, and each message carries the player's seat link, so topics must stay
+  private (the page's random topics are 21 characters).
+- Players' email addresses and topics are stored in the game files in `--data`, are shown only
+  on that player's own page, and are never written to the server log.
+- Links in messages use `--public-url`, or else the address the game was created from.

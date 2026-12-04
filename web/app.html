@@ -127,6 +127,14 @@ select,input{font:14px var(--mono);background:var(--card);color:var(--fg);border
 .log div::before{content:counter(ln);display:inline-block;width:3.2ch;margin-right:1.2ch;text-align:right;color:var(--faint);opacity:.7}
 .below{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-bottom:28px}
 details summary{cursor:pointer;min-height:32px}
+#notifyBox{margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+#notifyBody .form{margin:8px 0;grid-template-columns:minmax(0,1fr)}
+#notifyBody .alert{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--var)}
+#notifyBody .alert input{width:18px;height:18px;min-height:0}
+#notifyBody .alert + .c{font-size:12px;margin:2px 0 0 26px}
+#notifyBody .row2{display:flex;gap:6px;align-items:center}
+#notifyBody .row2 input{flex:1 1 auto}
+.ok{color:var(--ok)}
 .ref{width:100%;border-collapse:collapse;font-size:12.5px}
 .ref td,.ref th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 .ref th{color:var(--var);font-weight:500}
@@ -197,6 +205,7 @@ code{color:var(--fn)}
 
   <section class="below">
     <div class="panel">
+      <details id="notifyBox" hidden><summary class="c">// notify me when it's my turn</summary><div id="notifyBody"></div></details>
       <details open><summary class="c">// how to play</summary><div id="rules"></div></details>
       <details><summary class="c">// card reference</summary><div class="scroll"><table class="ref" id="ref"></table></div></details>
     </div>
@@ -640,6 +649,93 @@ function submit(want) {
   apply(r);
 }
 
+// ---------- turn notifications (online) ----------
+// Email and ntfy are sent by the server (echoes/notify.py) when you have been away for a while;
+// the browser alert is local: a notification + sound when your turn starts and this tab is not in front.
+let alertOn = false, audio = null, wasMine = false, nf = null;
+const alertKey = () => `race-alert-${gameId}-${viewer}`;
+const alertsWork = () => window.isSecureContext && "Notification" in window;
+function loadAlertPref() {
+  try { alertOn = alertsWork() && Notification.permission === "granted" && localStorage.getItem(alertKey()) === "1"; }
+  catch (e) { alertOn = false; }
+}
+function saveAlertPref() { try { localStorage.setItem(alertKey(), alertOn ? "1" : "0"); } catch (e) { /* not remembered */ } }
+function beep() {
+  try {
+    audio = audio || new AudioContext();
+    audio.resume();
+    const t = audio.currentTime;
+    [[660, 0], [880, 0.16]].forEach(([f, d]) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = f; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.18, t + d + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3); o.start(t + d); o.stop(t + d + 0.32);
+    });
+  } catch (e) { /* no sound available */ }
+}
+function turnAlert() {
+  if (!alertOn || (!document.hidden && document.hasFocus())) return;
+  beep();
+  try {
+    const n = new Notification("Your move · Race Condition", {
+      body: G.decisions.length ? "You captured data: execute or bank it." : `Round ${G.round}: it's your turn.`, tag: `race-${gameId}` });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch (e) { /* phones need email or ntfy instead */ }
+}
+function randomTopic() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  return "rc-" + Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => abc[b % abc.length]).join("");
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function nfStatus(t, ok) { const el = $("nfStatus"); if (el) { el.className = ok ? "ok" : "err"; el.textContent = t; } }
+function renderNotify(n) {
+  nf = n || nf;
+  if (!nf) return;
+  const box = $("notifyBox");
+  if (box.hidden) { box.hidden = false; box.open = !(nf.email || nf.ntfy || alertOn); }
+  const secure = alertsWork();
+  const topic = nf.ntfy || "";
+  $("notifyBody").innerHTML = `
+    <p class="note">If it's your turn and you haven't had this page open for ${plural(nf.delayMinutes, "minute")}, the server sends one message${nf.remindHours ? `, and one reminder after ${plural(nf.remindHours, "hour")}` : ""}. Nobody else sees these details.</p>
+    <label class="alert"><input type="checkbox" id="nfAlert" ${alertOn ? "checked" : ""} ${secure ? "" : "disabled"}>browser_alert</label>
+    <p class="c">// ${secure ? "alert + sound when your turn starts while this tab is in the background (computers; on phones use email or ntfy)" : "needs HTTPS or localhost; use email or ntfy instead"}</p>
+    <div class="form">
+      ${nf.emailOn ? `<label>email<input id="nfEmail" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" value="${esc(nf.email || "")}"></label>` : ""}
+      ${nf.ntfyOn ? `<label>ntfy_topic <span class="c">// install the ntfy app, then subscribe to this topic</span>
+        <span class="row2"><input id="nfTopic" maxlength="64" spellcheck="false" autocomplete="off" placeholder="rc-..." value="${esc(topic)}"><button class="btn" type="button" id="nfNew"><span class="f">new_topic</span>()</button></span></label>` : ""}
+    </div>
+    ${nf.ntfyOn && topic ? `<p class="note">Subscribe to <b class="mono">${esc(topic)}</b> on <span class="mono">${esc(nf.ntfyServer)}</span> in the ntfy app, or open <a href="${esc(nf.ntfyServer)}/${esc(topic)}" target="_blank" rel="noopener noreferrer">its web page</a>. Keep the topic private: anyone who knows it sees your alerts and their link to your seat.</p>` : ""}
+    ${nf.emailOn || nf.ntfyOn ? `<div class="acts"><button class="btn primary" type="button" id="nfSave"><span class="f">save</span>()</button><button class="btn" type="button" id="nfTest" ${nf.email || nf.ntfy ? "" : "disabled"}><span class="f">send_test</span>()</button></div>`
+      : `<p class="c">// this server has email and ntfy switched off; the browser alert still works</p>`}
+    <div id="nfStatus" role="status"></div>`;
+  $("nfAlert").onchange = (ev) => {
+    if (!ev.target.checked) { alertOn = false; saveAlertPref(); return; }
+    try { audio = audio || new AudioContext(); } catch (e) { /* no sound */ }
+    Notification.requestPermission().then((p) => {
+      alertOn = p === "granted"; saveAlertPref();
+      ev.target.checked = alertOn;
+      if (alertOn) { beep(); nfStatus("Browser alerts on. Leave this tab open (it can be in the background).", true); }
+      else nfStatus("This browser blocked notifications. Allow them for this site in the browser's settings, or use email or ntfy.");
+    });
+  };
+  if ($("nfNew")) $("nfNew").onclick = () => { $("nfTopic").value = randomTopic(); nfStatus("New topic made. Press save() to keep it, then subscribe to it in the ntfy app.", true); };
+  if ($("nfSave")) $("nfSave").onclick = () => {
+    const body = { email: $("nfEmail") ? $("nfEmail").value : "", ntfy: $("nfTopic") ? $("nfTopic").value : "" };
+    notifyPost("notify", body).then((r) => {
+      if (r.error) return nfStatus(r.error);
+      renderNotify(r.notify);
+      nfStatus(r.notify.email || r.notify.ntfy ? "Saved. Try send_test()." : "Saved: the server will not message you.", true);
+    });
+  };
+  if ($("nfTest")) $("nfTest").onclick = () => notifyPost("notify-test", {}).then((r) =>
+    r.error ? nfStatus(r.error) : nfStatus(`Test sent by ${r.sent.join(" and ")}. It can take a minute to arrive.`, true));
+}
+function notifyPost(what, body) {
+  return fetch(`/api/${ONLINE.token}/${what}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(async (r) => { const b = await r.json().catch(() => ({})); return r.ok ? b : { error: b.error || "The server refused that." }; })
+    .catch(() => ({ error: "Could not reach the server. Try again." }));
+}
+
 // ---------- online ----------
 let endShown = false, sending = false, gameId = null, es = null;
 function onlineStart() {
@@ -678,8 +774,11 @@ function applyView(v) {
   if (recent.length > 40) recent = recent.slice(-40);
   fresh = new Set();
   if (first || X.current(G) !== cur0) ui = { card: null, mode: null, targets: [], err: "" };
-  if (first) { renderRules(); renderRef(); }
+  if (first) { renderRules(); renderRef(); loadAlertPref(); renderNotify(v.notify); }
   render(); schedule();
+  const mine = !G.gameOver && X.current(G) === viewer;
+  if (mine && !wasMine && !first) turnAlert();
+  wasMine = mine;
 }
 function sendMove(a) {
   if (sending) return;
