@@ -129,14 +129,15 @@ Made 4 Dec 2026, all invisible to players.
 |---|---|---|
 | Card rules as a table | `CARD_RULES` in `echoes/engine.py`, mirrored in `web/engine.js` | A new instruction = a kind name in `cards.KINDS` plus one `CardRule` (targets, on_play, resolve). `tests/test_expansion_hooks.py` adds a made-up `ROL` card this way. |
 | Register size | `GameConfig.register_bits` (2-8, default 4) | Wider or narrower registers in the engines (Python and JS, covered by the parity games). The printed deck, board UI and print kit are 4-bit only. |
-| Modules | `GameConfig.modules`, `KNOWN_MODULES` and `edition()` in `echoes/config.py` | A game records its edition, e.g. `1.1+events`. `/stats`, the CSV exports and survey answers split by edition, so base-game and expansion playtests never mix. |
+| Modules | `GameConfig.modules`, `KNOWN_MODULES`, `MODULE_SETTINGS` and `edition()` in `echoes/config.py` | A game records its edition, e.g. `1.1+secret-locks`. `/stats`, the CSV exports and survey answers split by edition, so base-game and expansion playtests never mix. The first two modules are the optional rules `lock-and-load` and `secret-locks` (Dec 2026, from `docs/STRATEGY_EXPERIMENTS.md`), offered at game setup online and in the offline board. |
 | Moments of play | Printed rulebook (`# moments of play`) and the docstring of `echoes/engine.py` | Ten named moments (`start_of_round` ... `game_end`) that card text can refer to and that map to engine functions. |
 | Set code on cards | `SET_CODE = "core"` in `echoes/pnp.py` | Every printed card says `// core 01/44` or `// core P01/40`; expansions get their own code. |
 | 6th seat | `--F` in `web/theme.css`, star in `echoes/pnp.py`, `COLORS` in `web/app.html` | Reserved only. The game is still 2-5 players everywhere. vscode-dark's `--F` is weak (close to `--B`); no colour-blindness check yet. |
 
 To add a module: give it a name in `KNOWN_MODULES`, put its rules behind
-`"name" in state.config.modules`, add it to the JS engine, and add parity games for it
-in `web/parity.js`.
+`"name" in state.config.modules` (or map it to settings in `MODULE_SETTINGS`), add it to the
+JS engine, add parity games for it in `web/parity.js`, and, to offer it at setup, add it to
+`GAME_OPTIONS` in `echoes/pages.py` and `RACE_MODULES` in `web/app.html`.
 
 ## Rules for keeping the doors open
 

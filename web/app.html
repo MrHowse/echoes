@@ -234,6 +234,8 @@ code{color:var(--fn)}
       <label>programs <span class="c">// which program deck, how hard</span><select id="sheet_distances"><option value="printed:1,2">printed deck: 40 cards, 1-2 bits</option><option value="all:1,2">every pair, 1-2 bits</option><option value="all:2,3">every pair, 2-3 bits</option><option value="all:1,2,3">every pair, 1-3 bits</option></select></label>
       <label>sheet_bonus_per_bit <span class="c">// VP per bit a program needs</span><select id="sheet_bonus_per_bit"><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
       <label class="ck"><input id="race_frozen" type="checkbox" checked>front_frozen <span class="c">// no new locks on the front card</span></label>
+      <label class="ck"><input id="mod_lock-and-load" type="checkbox">lock-and-load <span class="c">// optional rule: a load or fetch also places 1 lock</span></label>
+      <label class="ck"><input id="mod_secret-locks" type="checkbox">secret-locks <span class="c">// optional rule: no lock turn; each round starts with up to 3 locks placed in secret</span></label>
     </div>
     <div class="form" id="classicOpts" hidden>
       <label>turn_pattern<select id="turn_pattern"><option value="cycle">Cycle (A B C D A B C D)</option><option value="snake">Snake (A B C D D C B A)</option></select></label>
@@ -320,7 +322,7 @@ const HL = new RegExp([
   String.raw`(?<seat>(?<=^\s*R\d+ )[A-E](?=:)|(?<=^\s*)[A-E](?= (?:banks|executes|completes|captures))|(?<=: )[A-E](?= (?:captures|hijacks))|(?<=(?:from |Final: |, ))[A-E]\b(?! [a-z])|(?<=CLASSIC-> )[A-E](?=:| \())`,
   String.raw`(?<rnd>^R\d+(?= ))`,
   String.raw`(?<card>\b[A-Z][A-Z0-9]*#\d+)`,
-  String.raw`(?<verb>\b(?:loads?|fetch(?:es)?|draws?|place locks on|commit cubes on|executes?|banks?|captures|hijacks|swapped|removed|completes program|pass(?:es)?|play)\b)`,
+  String.raw`(?<verb>\b(?:loads?|fetch(?:es)?|draws?|place locks on|places locks in secret|secret locks revealed|lock on|commit cubes on|executes?|banks?|captures|hijacks|swapped|removed|completes program|pass(?:es)?|play)\b)`,
   String.raw`(?<num>[+-]?\b\d+(?: VP)?\b|\b[0-9A-F]\b)`,
 ].join("|"), "g");
 function hl(raw) {
@@ -347,7 +349,7 @@ function say(line) {
   return line
     .replace(/: commit cubes on /, ": place locks on ")
     .replace(/^(R\d+ \w): play /, "$1: load ")
-    .replace(/^(R\d+ \w): draw$/, "$1: fetch")
+    .replace(/^(R\d+ \w): draw(?= \+|$)/, "$1: fetch")
     .replace(/: (execute|bank) (\S+)$/, (m, k, c) => `: ${k === "bank" ? "banks" : "executes"} the data from ${c}`)
     .replace(/ECHO (\S+) -> (\w) \(stolen from (\w)\):.*$/, "CPU executes $1: $2 hijacks it from $3")
     .replace(/ECHO (\S+) -> (\w):.*$/, "CPU executes $1: $2 captures it")
@@ -355,6 +357,8 @@ function say(line) {
     .replace(/removed (\d+) cube\(s\)/, "removed $1 lock(s)")
     .replace(/ -> /g, ` ${ARROW} `);
 }
+const RACE_MODULES = ["lock-and-load", "secret-locks"];   // optional rules (echoes/config.py KNOWN_MODULES)
+const bidding = () => !!(G.bidding && G.bidding.length) && !G.decisions.length;
 const fullConfig = () => (setup.kind === "race" ? { ...X.RACE_CONFIG, ...setup.config } : setup.config);
 
 function start(saved) {
@@ -380,7 +384,9 @@ function apply(a) {
   const seat = X.current(G);
   X.step(G, a);
   history.push(a);
-  if (a.kind === "play") fresh = new Set([a.card]); else if (a.kind === "commit") fresh = new Set(a.targets); else fresh = new Set();
+  if (a.kind === "play") fresh = new Set([a.card, ...(a.extra || [])]);
+  else if (a.kind === "commit" || (a.kind === "bid" && solo() && isHuman(seat))) fresh = new Set(a.targets);
+  else fresh = new Set(a.extra || []);
   if (G.lastEvents.length) recent.push(G.lastEvents.slice());
   if (recent.length > 40) recent = recent.slice(-40);
   ui = { card: null, mode: null, targets: [], err: "" };
@@ -439,7 +445,13 @@ function claimHtml(tc) {
 
 // ---------- rendering ----------
 function render() {
-  renderHeader(); renderPlayers(); renderTrack(); renderAction(); renderRecent(); renderLog();
+  const real = G;
+  if (!ONLINE) G = X.viewFor(real, viewer ?? -1);   // others' secret locks stay hidden (all, between players)
+  // Secret locks: it is this viewer's placement, so the stack is tappable from the first draw.
+  if (!G.gameOver && bidding() && isHuman(X.current(G)) && viewer === X.current(G) && ui.mode !== "bid")
+    ui = { card: null, mode: "bid", targets: [], err: ui.err };
+  try { renderHeader(); renderPlayers(); renderTrack(); renderAction(); renderRecent(); renderLog(); }
+  finally { G = real; }
   if (!ONLINE) window.claude?.hot?.snapshot?.(() => ({ setup, history }));
 }
 
@@ -452,7 +464,8 @@ function renderHeader() {
   } else G.players.forEach((_, i) => { if (G.tokens[i] === 0) done.add(i); });
   $("roundInfo").innerHTML = G.gameOver ? `<span class="c">// game over</span>` :
     `<span><span class="v">round</span> <span class="n">${G.round}</span>/<span class="n">${c.rounds}</span></span><span class="v">${c.turn_order === "score" ? "scheduler" : "order"}:</span>` +
-    G.order.map((s) => `<span class="chip${s === cur ? " now" : ""}${done.has(s) && s !== cur ? " done" : ""}" style="border-color:${COLORS[s]}">${X.seatChar(s)}</span>`).join("");
+    G.order.map((s) => `<span class="chip${s === cur ? " now" : ""}${done.has(s) && s !== cur ? " done" : ""}" style="border-color:${COLORS[s]}">${X.seatChar(s)}</span>`).join("") +
+    (bidding() ? ` ${cm(`secret locks: ${G.bidding.map(X.seatChar).join(" ")} still to place`)}` : "");
 }
 
 function renderPlayers() {
@@ -526,7 +539,7 @@ function renderTrack() {
 function pickableCard(card, si, idx) {
   const c = G.config;
   const locked = c.lock_echo_slot && (race() ? idx === 0 : si === c.track_length);
-  if (ui.mode === "commit" || ui.mode === "rally") return !locked;
+  if (ui.mode === "commit" || ui.mode === "rally" || ui.mode === "bid" || ui.mode === "bonus") return !locked;
   if (ui.mode === "target") return card !== ui.card && !(G.table[ui.card].kind === "sabotage" && locked);
   return false;
 }
@@ -534,6 +547,8 @@ function pickableCard(card, si, idx) {
 function maxPicks() {
   const me = G.players[viewer];
   if (ui.mode === "commit") return Math.min(G.config.commit_cubes, me.supply);
+  if (ui.mode === "bid") return Math.min(G.config.secret_locks, me.supply);
+  if (ui.mode === "bonus") return 1;
   if (ui.mode === "rally") return Math.max(0, Math.min(G.config.rally_cubes, me.supply - (G.config.auto_stake && me.supply > 0 ? 1 : 0)));
   if (ui.mode === "target") return X.TARGETS_NEEDED[G.table[ui.card].kind];
   return 0;
@@ -562,16 +577,34 @@ function renderAction() {
   const me = viewer !== null ? G.players[viewer] : null;
   let prompt = "", acts = "", decide = "";
   if (G.gameOver) prompt = "Game over.";
-  else if (!myTurn) prompt = thinking !== null ? `<b>${who(thinking)}</b> is thinking...` : `Waiting for <b>${who(cur)}</b>.`;
+  else if (!myTurn) prompt = thinking !== null ? `<b>${who(thinking)}</b> is thinking...`
+    : bidding() ? `Waiting for <b>${who(cur)}</b> to place ${lockWord(2)} in secret.` : `Waiting for <b>${who(cur)}</b>.`;
   else if (deciding) {
     const card = G.decisions[0][1];
     prompt = `You captured the data from <b>${esc(X.cardName(G, card))}</b>: ${pipsHtml(G.data[card])}`;
     decide = decisionHtml();
+  } else if (bidding()) {
+    const n = ui.targets.length, max = maxPicks();
+    prompt = `<b>Secret locks</b>, round ${G.round}: tap up to ${max} card${max === 1 ? "" : "s"} in the stack to place ${lockWord(2)} (tap twice to stack). ` +
+      `Nobody sees them until everyone has placed. <b>${n}/${max}</b>`;
+    acts = `<button class="btn primary" data-act="confirm">${call("place_secretly", n)}</button>
+      ${n ? `<button class="btn" data-act="clear">${call("clear_picks")}</button>` : ""}`;
+  } else if (ui.mode === "bonus") {
+    const n = ui.targets.length;
+    const what = ui.base.kind === "play" ? `${payload() ? "load" : "play"} ${esc(G.table[ui.base.card].name)}` : (payload() ? "fetch" : "draw");
+    prompt = `<b>Lock and load</b>: ${what}, and tap one card ${ui.base.kind === "play" ? "in the stack (or this card) " : ""}to place 1 bonus ${lockWord(1)} on it. <b>${n}/1</b>` +
+      (n ? ` ${DOT} on <b>${ui.targets[0] === ui.base.card ? "the card you load" : esc(X.cardName(G, ui.targets[0]))}</b>` : "");
+    acts = `<button class="btn primary" data-act="confirm">${call(n ? "with_lock" : "without_lock")}</button>
+      ${ui.base.kind === "play" && !n ? `<button class="btn" data-act="self">${call("lock_this_card")}</button>` : ""}
+      ${n ? `<button class="btn" data-act="clear">${call("clear_picks")}</button>` : ""}
+      <button class="btn" data-act="cancel">${call("cancel")}</button>`;
   } else if (!ui.mode && ui.card === null) {
-    prompt = `Your turn, <b>${X.seatChar(cur)}</b>. Load a card from your hand, ${payload() ? "fetch" : "draw"} cards, or place ${lockWord(2)}.`;
+    const secret = G.config.secret_locks > 0, bonus = G.config.bonus_lock !== "off";
+    prompt = `Your turn, <b>${X.seatChar(cur)}</b>. Load a card from your hand${secret ? " or" : ","} ${payload() ? "fetch" : "draw"} cards${secret ? "" : `, or place ${lockWord(2)}`}.` +
+      (bonus ? ` A load or ${payload() ? "fetch" : "draw"} also places 1 ${lockWord(1)}.` : "");
     const legal = X.legalActions(G);
     acts = `<button class="btn" data-act="draw" ${legal.some((a) => a.kind === "draw") ? "" : "disabled"}>${call(payload() ? "fetch" : "draw", G.config.draw_count)}</button>
-      <button class="btn" data-act="commit" ${legal.some((a) => a.kind === "commit") ? "" : "disabled"}>${call(payload() ? "place_locks" : "commit", Math.min(G.config.commit_cubes, me.supply))}</button>
+      ${secret ? "" : `<button class="btn" data-act="commit" ${legal.some((a) => a.kind === "commit") ? "" : "disabled"}>${call(payload() ? "place_locks" : "commit", Math.min(G.config.commit_cubes, me.supply))}</button>`}
       ${legal.some((a) => a.kind === "pass") ? `<button class="btn" data-act="pass">${call("pass")}</button>` : ""}`;
   } else {
     const n = ui.targets.length, max = maxPicks();
@@ -627,7 +660,9 @@ function renderLog() {
 function renderRules() {
   $("rules").innerHTML = race() ? `<ol class="rules">
     <li>You are a virus. Your <b>register</b> is four bits (8 4 2 1), shown as a hex digit. Your secret <b>program</b> says which value to turn it into.</li>
-    <li>On your turn do one thing: <code>load()</code> a card (its instruction happens, then it goes to the back of the stack with one of your locks on it), <code>fetch(2)</code> cards, or <code>place_locks(2)</code> on cards in the stack.</li>
+    <li>On your turn do one thing: <code>load()</code> a card (its instruction happens, then it goes to the back of the stack with one of your locks on it)${G.config.secret_locks ? " or" : ","} <code>fetch(2)</code> cards${G.config.secret_locks ? "" : ", or <code>place_locks(2)</code> on cards in the stack"}.</li>
+    ${G.config.bonus_lock !== "off" ? `<li><b>Lock and load</b> (optional rule): when you load or fetch, also place 1 lock on any card in the stack (or the card you load).</li>` : ""}
+    ${G.config.secret_locks ? `<li><b>Secret locks</b> (optional rule): there is no place-locks turn. At the start of each round (once the stack holds cards), everyone in turn order places up to ${G.config.secret_locks} locks in secret; they are revealed together when the last player has placed.</li>` : ""}
     <li>At the end of every turn, once the stack holds ${G.config.pipeline_depth} cards, the CPU <b>executes</b> the front card. Whoever holds the most locks on it captures its data. ${G.config.lock_echo_slot ? "The front card is frozen: no new locks." : ""}</li>
     <li>Captured data: <code>execute()</code> it (flip your register bits wherever the card has a lit pip) or <code>bank()</code> it (score its pips).</li>
     <li>When your register matches your program's output, reveal it and score its bonus, then load a new program.</li>
@@ -650,6 +685,15 @@ function renderRef() {
 }
 
 // ---------- input ----------
+// Lock and load: a load or fetch that can also place a lock first asks where (or skip).
+function withBonus(base) {
+  const key = (ts) => ts.slice().sort((a, b) => a - b).join(",");
+  const can = G.config.bonus_lock !== "off" && X.legalActions(G).some((a) => a.extra && a.kind === base.kind &&
+    (a.kind !== "play" || (G.table[a.card].name === G.table[base.card].name && key(a.targets) === key(base.targets.map((t) => (t === base.card ? a.card : t))))));
+  if (!can) return submit(base);
+  ui = { card: base.card, mode: "bonus", base, targets: [], err: "" };
+  render();
+}
 function submit(want) {
   const r = X.validate(G, want);
   if (typeof r === "string") { ui.err = r; render(); return; }
@@ -857,11 +901,13 @@ function sendMove(a) {
   if (sending) return;
   sending = true;
   fetch(`/api/${ONLINE.token}/action`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind: a.kind, card: a.card ?? null, targets: a.targets || [] }) })
+    body: JSON.stringify({ kind: a.kind, card: a.card ?? null, targets: a.targets || [], extra: a.extra || [] }) })
     .then(async (r) => {
       const body = await r.json().catch(() => ({}));
       if (!r.ok) { ui.err = body.error || "The server refused that move."; render(); return; }
-      if (a.kind === "play") fresh = new Set([a.card]); else if (a.kind === "commit") fresh = new Set(a.targets);
+      if (a.kind === "play") fresh = new Set([a.card, ...(a.extra || [])]);
+      else if (a.kind === "commit" || a.kind === "bid") fresh = new Set(a.targets);
+      else if (a.extra) fresh = new Set(a.extra);
       applyView(body);
     })
     .catch(() => { ui.err = "Could not reach the server. Try again."; render(); })
@@ -893,19 +939,21 @@ document.addEventListener("click", (ev) => {
     } else if (ui.targets.length < maxPicks()) ui.targets.push(c);
   } else {
     const act = t.dataset.act;
-    if (act === "draw") return submit({ kind: "draw", targets: [] });
+    if (act === "draw") return withBonus({ kind: "draw", card: null, targets: [] });
     if (act === "pass") return submit({ kind: "pass", targets: [] });
     if (act === "commit") ui = { card: null, mode: "commit", targets: [], err: "" };
     if (act === "cancel") ui = { card: null, mode: null, targets: [], err: "" };
     if (act === "clear") ui.targets = [];
     if (act === "self" && ui.targets.length < maxPicks()) ui.targets.push(ui.card);
     if (act === "confirm") {
+      if (ui.mode === "bid") return submit({ kind: "bid", card: null, targets: ui.targets.slice() });
+      if (ui.mode === "bonus") return submit(ui.targets.length ? { ...ui.base, extra: ui.targets.slice() } : ui.base);
       if (ui.mode === "commit") {
         if (!ui.targets.length) { ui.err = "Tap at least one card first."; render(); return; }
         return submit({ kind: "commit", targets: ui.targets.slice() });
       }
       if (ui.mode === "target" && ui.targets.length < maxPicks()) { ui.err = `Pick ${maxPicks()} target${maxPicks() > 1 ? "s" : ""} first.`; render(); return; }
-      return submit({ kind: "play", card: ui.card, targets: ui.targets.slice() });
+      return withBonus({ kind: "play", card: ui.card, targets: ui.targets.slice() });
     }
   }
   render();
@@ -959,6 +1007,7 @@ function openSetup() {
   if (!$("sheet_distances").value) $("sheet_distances").value = "printed:1,2";
   for (const k of ["final_cascade", "echo_to_owner", "lock_echo_slot"]) $(k).checked = c[k];
   $("race_frozen").checked = setup.kind === "race" ? c.lock_echo_slot : true;
+  for (const m of RACE_MODULES) $("mod_" + m).checked = (c.modules || []).includes(m);
   $("seed").value = 1 + Math.floor(Math.random() * 99999);
   $("setupErr").textContent = "";
   syncKind();
@@ -980,6 +1029,7 @@ $("setupForm").addEventListener("submit", (ev) => {
     config.sheet_distances = dist.split(",").map(Number);
     config.sheet_bonus_per_bit = +$("sheet_bonus_per_bit").value;
     config.lock_echo_slot = $("race_frozen").checked;
+    config.modules = RACE_MODULES.filter((m) => $("mod_" + m).checked);
   } else {
     for (const k of ["turn_pattern", "turn_structure"]) config[k] = $(k).value;
     config.track_length = +$("track_length").value;

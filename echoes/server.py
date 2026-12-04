@@ -112,7 +112,7 @@ class Game:
         return dict(version=SAVE_VERSION, id=self.id, preset=self.preset, overrides=self.overrides, seed=self.seed,
                     seats=self.seats, admin=self.admin, created=self.created, base=self.base,
                     rules=self.rules, build=self.build, creator=self.creator, finished=self.finished,
-                    turn=self.turn, history=[[a.kind, a.card, list(a.targets)] for a in self.history])
+                    turn=self.turn, history=[[a.kind, a.card, list(a.targets)] + ([list(a.extra)] if a.extra else []) for a in self.history])
 
     def save(self) -> None:
         if self.store is None:
@@ -130,8 +130,8 @@ class Game:
         g = cls(d["id"], d["preset"], overrides, d["seed"], d["seats"], d["admin"],
                 d["created"], store, bot_delay, d.get("base", ""),
                 d.get("rules") or rules_for(d["preset"], d.get("version", 1)), d.get("build", ""), d.get("creator"))
-        for kind, card, targets in d["history"]:
-            a = Action(kind, card, tuple(targets))
+        for kind, card, targets, *extra in d["history"]:      # extra: a lock-and-load bonus lock
+            a = Action(kind, card, tuple(targets), tuple(extra[0]) if extra else ())
             step(g.state, a)
             g.history.append(a)
         g.version = len(g.history)
@@ -141,7 +141,7 @@ class Game:
         return g
 
     # ---- moves ------------------------------------------------------------
-    def move(self, seat: int, kind: str, card, targets) -> str | None:
+    def move(self, seat: int, kind: str, card, targets, extra=()) -> str | None:
         """Apply a human move. Returns an error message, or None on success."""
         with self.cond:
             s = self.state
@@ -151,13 +151,15 @@ class Game:
                 return "It is not your turn."
             if self.seats[seat]["kind"] != "human":
                 return "That seat is played by a bot."
-            if kind not in ("play", "draw", "commit", "pass", "execute", "bank"):
+            if kind not in ("play", "draw", "commit", "pass", "execute", "bank", "bid"):
                 return "Unknown move."
             if card is not None and not isinstance(card, int):
                 return "Bad card."
             if not isinstance(targets, list) or len(targets) > 4 or not all(isinstance(t, int) for t in targets):
                 return "Bad targets."
-            a = validate(s, kind, card, tuple(targets))
+            if not isinstance(extra, (list, tuple)) or len(extra) > 1 or not all(isinstance(t, int) for t in extra):
+                return "Bad bonus lock."
+            a = validate(s, kind, card, tuple(targets), tuple(extra))
             if isinstance(a, str):
                 return a
             self._apply(a)
@@ -332,12 +334,24 @@ class Game:
                     return dict(inp=sh.inp, out=sh.out, bonus=sh.bonus)
                 return dict(hidden=True)
 
+            # Secret locks (module): other players' locks placed this round stay hidden until
+            # everyone has placed; they are taken off the board and back into supply in this view.
+            hidden = [(i, c) for i, c in s.bids if i != seat]
+            back = [sum(1 for i, _ in hidden if i == k) for k in range(s.num_players)]
+
+            def cubes(tc):
+                out = list(tc.cubes)
+                for i, c in hidden:
+                    if c == tc.card:
+                        out[i] -= 1
+                return out
+
             state = dict(
-                players=[dict(hand=list(p.hand) if i == seat else [-1] * len(p.hand), supply=p.supply,
+                players=[dict(hand=list(p.hand) if i == seat else [-1] * len(p.hand), supply=p.supply + back[i],
                               reserve=p.reserve, vp=p.vp, programs=p.programs)
                          for i, p in enumerate(s.players)],
                 deck=[-1] * len(s.deck), discard=list(s.discard),
-                slots=[[dict(card=tc.card, owner=tc.owner, cubes=list(tc.cubes)) for tc in slot]
+                slots=[[dict(card=tc.card, owner=tc.owner, cubes=cubes(tc)) for tc in slot]
                        for slot in s.slots],
                 pending=[dict(seat=p.seat, card=p.card, kind=p.kind, targets=list(p.targets))
                          for p in s.pending],
@@ -349,6 +363,7 @@ class Game:
                 data=list(s.data), registers=list(s.registers),
                 sheets=[sheet(i) for i in range(s.num_players)], sheetDeck=[],
                 decisions=[[d[0], d[1]] for d in s.decisions],
+                bidding=list(s.bidding), bids=[[i, c] for i, c in s.bids if i == seat],
             )
             notify = None
             if self.notifier is not None:     # this seat's own contact details only
@@ -746,7 +761,10 @@ class Handler(BaseHTTPRequestHandler):
                 uid, name = acct["id"], acct["name"]
             seats.append((kind, name, uid))
         try:
-            g = self.lobby.create(f.get("preset", "race"), seats, base=self.base_url(), creator=u["id"] if u else None)
+            preset = f.get("preset", "race")
+            mods = [m for m in pages.GAME_OPTIONS if f.get("mod_" + m)] if preset == "race" else []
+            g = self.lobby.create(preset, seats, {"modules": mods} if mods else None,
+                                  base=self.base_url(), creator=u["id"] if u else None)
         except ValueError as e:
             return self.home(str(e), f, 400)
         self.redirect(f"/game/{g.admin}")
@@ -820,7 +838,7 @@ class Handler(BaseHTTPRequestHandler):
         if what == "notify":
             err = game.set_contact(seat, req.get("email"), req.get("ntfy"))
         elif what == "action":
-            err = game.move(seat, req.get("kind"), req.get("card"), req.get("targets", []))
+            err = game.move(seat, req.get("kind"), req.get("card"), req.get("targets", []), req.get("extra", []))
         elif what == "claim":
             err = "Sign in first." if user is None else game.claim(seat, user["id"], user["name"])
         else:

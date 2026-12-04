@@ -59,7 +59,7 @@ class Action:
         if self.kind == "commit":
             return "commit cubes on " + ", ".join(state.name(c) for c in self.targets)
         if self.kind == "bid":
-            return "secret locks on " + (", ".join(state.name(c) for c in self.targets) or "nothing")
+            return "places locks in secret"          # the targets stay hidden until the reveal
         if self.kind in ("execute", "bank"):
             assert self.card is not None
             return f"{self.kind} {state.name(self.card)}"
@@ -291,8 +291,12 @@ def _bid(state: GameState, seat: int, action: Action) -> None:
         state.bids.append((seat, t))
     state.bidding.pop(0)
     if not state.bidding:
+        parts = []
+        for i in state.order:
+            mine = [state.name(c) for s2, c in state.bids if s2 == i]
+            parts.append(f"{chr(65 + i)} " + (", ".join(mine) if mine else "none"))
+        _log(state, "  secret locks revealed: " + "; ".join(parts))
         state.bids = []
-        _log(state, "  secret locks revealed")
 
 
 def _advance_hold(state: GameState, seat: int, acted: bool) -> None:
@@ -619,14 +623,15 @@ def winners(state: GameState, rule: str | None = None) -> list[int]:
 
 
 def validate(state: GameState, kind: str, card: int | None = None,
-             targets: tuple[int, ...] | list[int] = ()) -> Action | str:
+             targets: tuple[int, ...] | list[int] = (), extra: tuple[int, ...] | list[int] = ()) -> Action | str:
     """Check a requested move for the player to act (mirrors validate in
     web/engine.js). Returns the canonical legal Action, or an error message.
     legal_actions lists one copy per card type, so a request naming another
     copy of the same type is matched by type and mapped back to its own id."""
-    legal = legal_actions(state)
+    legal = [a for a in legal_actions(state) if not a.swap]
     key = lambda ts: tuple(sorted(ts))  # noqa: E731
     want = key(targets)
+    extra = tuple(extra)
     if kind in ("execute", "bank"):
         for a in legal:
             if a.kind == kind:
@@ -638,11 +643,13 @@ def validate(state: GameState, kind: str, card: int | None = None,
             return "That card is not in your hand."
         name = state.table[card].name
         for a in legal:
-            if a.kind == "play" and state.table[a.card].name == name and key(a.targets) == want:
-                mapped = tuple(card if t == a.card else t for t in a.targets)
-                return Action("play", card, mapped)
+            if a.kind != "play" or state.table[a.card].name != name:
+                continue
+            fix = lambda ts: tuple(card if t == a.card else t for t in ts)  # noqa: E731
+            if key(fix(a.targets)) == want and fix(a.extra) == extra:
+                return Action("play", card, fix(a.targets), fix(a.extra))
         return "Not a legal play with those targets."
     for a in legal:
-        if a.kind == kind and key(a.targets) == want:
+        if a.kind == kind and key(a.targets) == want and a.extra == extra:
             return a
     return "Not legal right now."

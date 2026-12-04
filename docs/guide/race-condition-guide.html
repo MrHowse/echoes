@@ -229,7 +229,7 @@ td.mono b{color:var(--kw)}
     <h1>Race Condition: rules and strategy</h1>
     <p class="lede">You are a computer virus. Load instructions into a shared program, grab the data you need as it runs, and rewrite your secret register before the other viruses rewrite theirs.</p>
     <nav class="toc" aria-label="Contents">
-      <a href="#quick">60-second version</a><a href="#pieces">The pieces</a><a href="#bits">Bits without maths</a><a href="#turn">Your turn</a><a href="#cpu">The CPU runs</a><a href="#capture">Execute or bank</a><a href="#cards">Card list</a><a href="#rounds">Rounds and the end</a><a href="#example">A worked turn</a><a href="#strategy">Strategy</a><a href="#glossary">Glossary</a>
+      <a href="#quick">60-second version</a><a href="#pieces">The pieces</a><a href="#bits">Bits without maths</a><a href="#turn">Your turn</a><a href="#cpu">The CPU runs</a><a href="#capture">Execute or bank</a><a href="#cards">Card list</a><a href="#rounds">Rounds and the end</a><a href="#options">Optional rules</a><a href="#example">A worked turn</a><a href="#strategy">Strategy</a><a href="#glossary">Glossary</a>
     </nav>
     <div class="pipe" aria-label="The whole game in one picture">
       <div>
@@ -415,6 +415,23 @@ td.mono b{color:var(--kw)}
     </ul>
   </div>
   <div class="key" style="margin-top:0"><b>Why the leader goes first</b>In a game about reacting to the stack, acting last is an advantage: you see every lock before you commit yours. Giving that to the player who is behind keeps games close. In 1,000 simulated games per player count, no seat had a meaningful edge.</div>
+</div></section>
+
+<section class="band" id="options"><div class="in split">
+  <div>
+    <h2>Optional rules</h2>
+    <p>Two rule changes you can switch on when you set up a game, alone or together. Both came from playtest feedback that the game was mostly about guarding your own cards, and from bot experiments testing changes to that (Dec 2026). They are being playtested; they may change.</p>
+    <h3>lock-and-load</h3>
+    <p>When you <b>load</b> a card or <b>fetch</b>, also place <b>1 lock</b> on any card in the stack except the front one, or on the card you are loading. You need a lock to spare (after the one a loaded card takes). Placing locks is still a turn of its own.</p>
+    <h3>secret-locks</h3>
+    <ul>
+      <li>There is <b>no place-locks turn</b>: on your turn you load or fetch.</li>
+      <li>Instead, at the <b>start of each round</b> (once the stack holds cards), everyone in turn order places <b>up to 3 locks</b> on cards in the stack, except the front one, <b>in secret</b>.</li>
+      <li>When the last player has placed, all the secret locks are <b>revealed together</b>. Then the round's turns begin.</li>
+      <li>Locks still arrive in other ways: a loaded card's own lock, LOCK cards, and lock-and-load if it is on.</li>
+    </ul>
+  </div>
+  <div class="key" style="margin-top:0"><b>Playing secret-locks at the table</b>Online, the server hides other players' locks until the reveal. At a table, one way (not yet tried) is for each player to note their picks by stack position, e.g. "stack[2] x2, stack[4]", on a slip of paper, then reveal the slips together and place the locks.<br><br><b>What the bots found</b>With secret-locks, only about 1 lock in 10 went on the player's own cards (about 1 in 4 without it), captures nearly doubled and scores rose by about 11 VP. With lock-and-load, half as many turns were spent only placing locks. Bots are not people: these are hints, not results.</div>
 </div></section>
 
 <section class="band" id="example"><div class="in">

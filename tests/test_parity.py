@@ -32,8 +32,9 @@ class ReplayRng:
 def config_from(spec: dict) -> GameConfig:
     spec = dict(spec)
     preset = spec.pop("preset", None)
-    if "sheet_distances" in spec:
-        spec["sheet_distances"] = tuple(spec["sheet_distances"])
+    for k in ("sheet_distances", "modules"):
+        if k in spec:
+            spec[k] = tuple(spec[k])
     return race_condition(**spec) if preset == "race" else replace(GameConfig(), **spec)
 
 
@@ -42,7 +43,7 @@ def test_js_and_python_engines_agree(game):
     cfg = config_from(game["config"])
     s = new_game(game["n"], cfg, rng=ReplayRng(game["shuffles"]))
     for a in game["actions"]:
-        step(s, Action(a["kind"], a["card"], tuple(a["targets"])))
+        step(s, Action(a["kind"], a["card"], tuple(a["targets"]), tuple(a.get("extra", ()))))
     assert s.game_over
     assert s.log[1:] == game["log"]
     assert [p.vp for p in s.players] == game["vps"]

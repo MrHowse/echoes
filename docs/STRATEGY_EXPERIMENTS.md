@@ -141,3 +141,11 @@ than about 14 points before I would trust it (two standard errors of the differe
 
 Next, if B is worth a hand playtest: try B with variant 2 (two programs), and B with 2
 secret locks per round instead of 3.
+
+## Now optional rules (4 Dec 2026)
+
+At the user's request, variant 1 and variant B are optional rules at game setup, as the
+modules `lock-and-load` (`bonus_lock="any"`) and `secret-locks` (`secret_locks=3`). They are
+in both engines (parity games in `web/parity.js`), offered on the online new-game form and in
+the offline board's setup, and explained on the rules page. Games record their edition
+(e.g. `1.1+secret-locks`), so playtest stats for each mix stay apart.

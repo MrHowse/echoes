@@ -58,6 +58,12 @@ const Echoes = (() => {
     tie_rule: "owner_then_fizzle", tie_break: "supply", final_cascade: true, lock_echo_slot: false,
     turn_order: "rotate", turn_pattern: "cycle", turn_structure: "fixed",
     cpu_cycle: "round", pipeline_depth: 4, payload: false, sheet_distances: [2, 3], sheet_bonus_per_bit: 3, sheet_deck: "all", register_bits: 4, modules: [],
+    bonus_lock: "off", secret_locks: 0,
+  };
+  // Mirror echoes/config.py MODULE_SETTINGS: the settings each optional module switches on.
+  const MODULE_SETTINGS = {
+    "lock-and-load": { bonus_lock: "any" },      // a load or fetch also places 1 lock
+    "secret-locks": { secret_locks: 3 },         // no lock turn; up to 3 secret locks each round
   };
   // Mirror echoes/config.py race_condition()
   const RACE_CONFIG = { deck: RACE_DECK, payload: true, cpu_cycle: "turn", pipeline_depth: 6,
@@ -121,6 +127,7 @@ const Echoes = (() => {
   function newGame(numPlayers, config = {}, seed = 1, opts = {}) {
     if (numPlayers < 2 || numPlayers > 5) throw new Error("2-5 players");
     const cfg = { ...DEFAULT_CONFIG, ...config };
+    for (const m of cfg.modules || []) Object.assign(cfg, MODULE_SETTINGS[m] || {});
     const deckSpec = config.deck || DEFAULT_DECK;
     const rng = opts.rng || makeRng(seed);
     const table = buildTable(deckSpec);
@@ -142,6 +149,7 @@ const Echoes = (() => {
       stats: { echoes: 0, stolen: 0, fizzled: 0, active: 0, sheets: 0, actions: { play: 0, draw: 0, commit: 0, pass: 0 } },
       lastEvents: [],
       data: [], registers: [], sheets: [], sheetDeck: [], decisions: [], ending: false,
+      bidding: [], bids: [],
     };
     if (cfg.payload) {
       for (const ct of deckSpec) for (let i = 0; i < ct.count; i++) s.data.push(ct.data ? ct.data[i] : 0);
@@ -159,6 +167,7 @@ const Echoes = (() => {
 
   function current(s) {
     if (s.decisions.length) return s.decisions[0][0];
+    if (s.bidding && s.bidding.length) return s.bidding[0];
     return turnSeat(s);
   }
   function turnSeat(s) {
@@ -181,6 +190,7 @@ const Echoes = (() => {
       stats: { ...s.stats, actions: { ...s.stats.actions } },
       registers: s.registers.slice(), sheets: s.sheets.slice(), sheetDeck: s.sheetDeck.slice(),
       decisions: s.decisions.map((d) => d.slice()),
+      bidding: (s.bidding || []).slice(), bids: (s.bids || []).map((b) => b.slice()),
       rng: rngState,
     };
   }
@@ -210,8 +220,26 @@ const Echoes = (() => {
       return { inp: sh.inp, out: rng.choice(opts), bonus: sh.bonus };
     });
     rng.shuffle(d.sheetDeck);
+    hideBids(d, seat);
     d.rng = makeRng(rng.int(2 ** 31));
     return d;
+  }
+  /** Secret locks: take other players' locks placed this round off the board (back to supply). */
+  function hideBids(d, seat) {
+    for (const [i, card] of d.bids || []) {
+      if (i === seat) continue;
+      const loc = find(d, card);
+      if (loc) { d.slots[loc[0]][loc[1]].cubes[i] -= 1; d.players[i].supply += 1; }
+    }
+    d.bids = (d.bids || []).filter((b) => b[0] === seat);
+  }
+  /** What `seat` may see of the board, for drawing it (keeps the log; hides secret locks). */
+  function viewFor(s, seat) {
+    if (!s.bids || !s.bids.some((b) => b[0] !== seat)) return s;
+    const v = { ...s, players: s.players.map((p) => ({ ...p })),
+                slots: s.slots.map((sl) => sl.map((tc) => ({ ...tc, cubes: tc.cubes.slice() }))) };
+    hideBids(v, seat);
+    return v;
   }
 
   // ---- queries -------------------------------------------------------------
@@ -277,6 +305,10 @@ const Echoes = (() => {
     const me = s.players[seat];
     const onTrack = trackCards(s).map((tc) => tc.card);
     const open = openCards(s);
+    if (s.bidding && s.bidding.length) {          // secret locks: round-start placement
+      return [{ kind: "bid", card: null, targets: [] },
+              ...placements(open, Math.min(cfg.secret_locks, me.supply)).map((p) => ({ kind: "bid", card: null, targets: p }))];
+    }
     const actions = [];
     const seen = new Set();
     for (const card of me.hand) {
@@ -287,11 +319,28 @@ const Echoes = (() => {
       for (const t of CARD_RULES[ct.kind].targets(s, seat, card, open, onTrack, stake)) actions.push({ kind: "play", card, targets: t });
     }
     if (me.hand.length < cfg.hand_limit && (s.deck.length || s.discard.length)) actions.push({ kind: "draw", card: null, targets: [] });
-    if (me.supply > 0 && open.length) {
+    if (me.supply > 0 && open.length && !cfg.secret_locks) {
       for (const p of placements(open, Math.min(cfg.commit_cubes, me.supply))) actions.push({ kind: "commit", card: null, targets: p });
     }
-    if (!actions.length || cfg.turn_structure === "hold") actions.push({ kind: "pass", card: null, targets: [] });
-    return actions;
+    const out = cfg.bonus_lock !== "off" ? withBonusLocks(s, seat, actions, open) : actions;
+    if (!out.length || cfg.turn_structure === "hold") out.push({ kind: "pass", card: null, targets: [] });
+    return out;
+  }
+  /** Lock and load: each load or fetch may also place 1 lock (mirrors _experiment_actions). */
+  function withBonusLocks(s, seat, actions, open) {
+    const cfg = s.config, me = s.players[seat], out = [];
+    for (const a of actions) {
+      out.push(a);
+      if ((cfg.bonus_lock === "any" && a.kind === "play") || a.kind === "draw") {
+        let used = a.kind === "play" && cfg.auto_stake && me.supply > 0 ? 1 : 0;
+        if (a.kind === "play" && s.table[a.card].kind === "rally") used += a.targets.length;
+        if (me.supply - used >= 1) {
+          const pool = a.kind === "play" ? [...open, a.card] : open;
+          for (const c of pool) out.push({ ...a, extra: [c] });
+        }
+      }
+    }
+    return out;
   }
 
   /** Check a requested action; returns the canonical action or an error string. */
@@ -301,13 +350,22 @@ const Echoes = (() => {
     if (want.kind === "execute" || want.kind === "bank") {
       return legal.find((a) => a.kind === want.kind) || "No captured data to decide on.";
     }
+    const ex = (a) => (a.extra || []).join(",");
     if (want.kind === "play") {
       const name = s.table[want.card] && s.table[want.card].name;
       if (!s.players[current(s)].hand.includes(want.card)) return "That card is not in your hand.";
-      const ok = legal.find((a) => a.kind === "play" && s.table[a.card].name === name && key(a.targets) === key(want.targets));
-      return ok ? { kind: "play", card: want.card, targets: ok.targets.map((t) => (t === ok.card ? want.card : t)) } : "Not a legal play with those targets.";
+      for (const a of legal) {
+        if (a.kind !== "play" || s.table[a.card].name !== name) continue;
+        const fix = (ts) => (ts || []).map((t) => (t === a.card ? want.card : t));
+        if (key(fix(a.targets)) === key(want.targets) && fix(a.extra).join(",") === ex(want)) {
+          const out = { kind: "play", card: want.card, targets: fix(a.targets) };
+          if (a.extra) out.extra = fix(a.extra);
+          return out;
+        }
+      }
+      return "Not a legal play with those targets.";
     }
-    const ok = legal.find((a) => a.kind === want.kind && key(a.targets) === key(want.targets || []));
+    const ok = legal.find((a) => a.kind === want.kind && key(a.targets) === key(want.targets || []) && ex(a) === ex(want));
     return ok || "Not legal right now.";
   }
 
@@ -315,10 +373,13 @@ const Echoes = (() => {
   function log(s, msg) { if (s.keepLog) { s.log.push(msg); s.lastEvents.push(msg); } }
 
   function describeAction(s, a) {
+    const more = (a.extra || []).map((c) => ` + lock on ${cardName(s, c)}`).join("");
     if (a.kind === "play") {
       const t = a.targets.map((c) => cardName(s, c)).join(", ");
-      return `play ${cardName(s, a.card)}` + (t ? ` -> ${t}` : "");
+      return `play ${cardName(s, a.card)}` + (t ? ` -> ${t}` : "") + more;
     }
+    if (a.kind === "draw") return "draw" + more;
+    if (a.kind === "bid") return "places locks in secret";     // hidden until the reveal
     if (a.kind === "commit") return "commit cubes on " + a.targets.map((c) => cardName(s, c)).join(", ");
     if (a.kind === "execute" || a.kind === "bank") return `${a.kind} ${cardName(s, a.card)}`;
     return a.kind;
@@ -365,6 +426,7 @@ const Echoes = (() => {
     log(s, `R${s.round} ${seatChar(seat)}: ${describeAction(s, a)}`);
     if (a.kind === "execute" || a.kind === "bank") { decide(s, a); return; }
     if (s.decisions.length) throw new Error("a captured card must be executed or banked first");
+    if (a.kind === "bid") { bid(s, seat, a); return; }
     if (a.kind === "play") {
       const idx = me.hand.indexOf(a.card);
       if (idx < 0) throw new Error("card not in hand");
@@ -381,11 +443,27 @@ const Echoes = (() => {
     } else if (a.kind === "commit") {
       for (const t of a.targets) place(s, seat, t);
     } else if (a.kind !== "pass") throw new Error(`unknown action ${a.kind}`);
+    for (const t of a.extra || []) place(s, seat, t);
 
     if (cfg.cpu_cycle === "turn") cpuTick(s, seat);
     if (cfg.turn_structure === "hold") { advanceHold(s, seat, a.kind !== "pass"); return; }
     s.turnInRound += 1;
     if (s.turnInRound >= cfg.turns_per_round * s.players.length) endRound(s);
+  }
+
+  /** Secret locks: one player's secret placement; all are revealed after the last (mirrors _bid). */
+  function bid(s, seat, a) {
+    if (!s.bidding.length || s.bidding[0] !== seat || a.targets.length > s.config.secret_locks) throw new Error("not your placement");
+    for (const t of a.targets) { place(s, seat, t); s.bids.push([seat, t]); }
+    s.bidding.shift();
+    if (!s.bidding.length) {
+      const parts = s.order.map((i) => {
+        const mine = s.bids.filter((b) => b[0] === i).map((b) => cardName(s, b[1]));
+        return `${seatChar(i)} ` + (mine.length ? mine.join(", ") : "none");
+      });
+      log(s, "  secret locks revealed: " + parts.join("; "));
+      s.bids = [];
+    }
   }
 
   function advanceHold(s, seat, acted) {
@@ -558,6 +636,7 @@ const Echoes = (() => {
     s.order = rot;
     s.tokens = s.players.map(() => cfg.turns_per_round);
     s.passed = s.players.map(() => false);
+    if (cfg.secret_locks && openCards(s).length) { s.bidding = s.order.slice(); s.bids = []; }
     log(s, `-- Round ${s.round}: order ` + s.order.map(seatChar).join(" ") + " --");
   }
 
@@ -716,7 +795,7 @@ const Echoes = (() => {
   }
 
   return {
-    DEFAULT_CONFIG, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, PROGRAM_DECK, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
+    DEFAULT_CONFIG, MODULE_SETTINGS, viewFor, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, PROGRAM_DECK, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
     bits, hex, makeRng, newGame, current, turnSeat, clone, trackCards, find, claimant, legalActions, validate,
     step, winners, rankKey, compareRank, describeEffect, describeAction, cardName, seatChar, botMove, evaluate,
   };

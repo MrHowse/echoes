@@ -15,11 +15,21 @@ TIE_BREAKS = ("none", "supply", "programs")
 # 1.1: programs dealt from the 40 printed program cards (4 Dec 2026).
 RULES_VERSION = "1.1"
 
-# Expansion modules a game can switch on: name -> one-line description. None exist yet.
-# An expansion adds its name here and puts its rules behind `"name" in config.modules`.
-# Games then record their edition, e.g. "1.1+events", so playtest stats for base games and
-# for each mix of modules stay apart (see docs/EXPANSIONS.md).
-KNOWN_MODULES: dict[str, str] = {}
+# Modules a game can switch on: name -> one-line description. An expansion adds its name
+# here and puts its rules behind `"name" in config.modules` (or MODULE_SETTINGS below).
+# Games then record their edition, e.g. "1.1+secret-locks", so playtest stats for base games
+# and for each mix of modules stay apart (see docs/EXPANSIONS.md).
+KNOWN_MODULES: dict[str, str] = {
+    "lock-and-load": "Lock and load: when you load a card or fetch, also place 1 lock.",
+    "secret-locks": "Secret locks: no place-locks turn; each round starts with every player "
+                    "placing up to 3 locks in secret, revealed together.",
+}
+# Settings a module switches on (the Dec 2026 strategy experiments that became options;
+# see docs/STRATEGY_EXPERIMENTS.md). Mirrored in web/engine.js MODULE_SETTINGS.
+MODULE_SETTINGS: dict[str, dict] = {
+    "lock-and-load": {"bonus_lock": "any"},
+    "secret-locks": {"secret_locks": 3},
+}
 
 
 def edition(rules: str, modules: tuple[str, ...] | list[str] = ()) -> str:
@@ -62,7 +72,8 @@ class GameConfig:
     sheet_bonus_per_bit: int = 3      # sheet bonus = this x distance
     register_bits: int = 4            # bits in each virus's register (values 0 .. 2**bits - 1)
     modules: tuple[str, ...] = ()     # expansion modules switched on (see KNOWN_MODULES)
-    # --- Experiments, Python engine only (not in web/engine.js), Dec 2026 "more strategy" tests:
+    # --- Dec 2026 "more strategy" experiments. bonus_lock and secret_locks are also in
+    #     web/engine.js (as the lock-and-load and secret-locks modules); the rest are Python only.
     bonus_lock: str = "off"           # "any": a load or fetch also places 1 lock; "fetch": only a fetch does
     fetch_swap: bool = False          # a fetch may also swap your program for a new one
     programs_held: int = 1            # programs in hand; complete any; with 2+ the register is not reset
@@ -74,6 +85,9 @@ class GameConfig:
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
 
     def __post_init__(self) -> None:
+        for m in self.modules:                        # a module's settings win over the fields
+            for k, v in MODULE_SETTINGS.get(m, {}).items():
+                object.__setattr__(self, k, v)
         if self.tie_rule not in ("owner_then_fizzle", "owner_then_seat"):
             raise ValueError(f"unknown tie_rule {self.tie_rule!r}")
         if self.tie_break not in TIE_BREAKS:

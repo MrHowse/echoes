@@ -10,7 +10,11 @@ import html
 import time
 from urllib.parse import quote
 
+from .config import KNOWN_MODULES
 from .webtheme import theme_block
+
+# Optional rules offered when setting up a game (expansion modules that are ready to play).
+GAME_OPTIONS = ("lock-and-load", "secret-locks")
 
 e = html.escape
 
@@ -32,6 +36,8 @@ select:focus-visible,input:focus-visible,textarea:focus-visible,.btn:focus-visib
 .link{display:grid;grid-template-columns:6em minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .link code,.code{font-size:13px;overflow-wrap:anywhere;color:var(--str)}
 .url{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.url a{font-size:13px;overflow-wrap:anywhere}.link b{color:var(--var);font-weight:500}
+.mods{border:1px solid var(--line);border-radius:6px;margin:14px 0 0;padding:8px 12px 10px}.mods legend{font-size:13px;color:var(--var);padding:0 4px}
+label.chk{flex-direction:row;align-items:flex-start;gap:10px;padding:6px 0;font-size:14px;color:var(--fg)}label.chk input{min-height:0;width:20px;height:20px;margin:2px 0 0;flex:none}label.chk b{white-space:nowrap}
 .err{color:var(--bad)}.ok{color:var(--ok)}a{color:var(--accent)}.note{color:var(--muted);font-size:13px}
 .nav{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:14px;margin:0 0 18px}
 .nav form{display:inline}.lnk{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer;min-height:0}
@@ -126,10 +132,15 @@ def new_game_form(error: str = "", need_password: bool = False, user: dict | Non
           '<input name="password" type="password" required autocomplete="current-password"></label>') if need_password else ""
     hint = ('<p class="c">// type @username to put the game on that player\'s list and count it in their stats; '
             'a plain name makes a guest seat</p>') if user else ""
+    mods = ('<fieldset class="mods"><legend>optional rules <span class="c">// Race Condition only; '
+            'see the rules page</span></legend>'
+            + "".join(f'<label class="chk"><input type="checkbox" name="mod_{m}"{" checked" if v.get("mod_" + m) else ""}>'
+                      f'<span><b>{m}</b><br><span class="c">// {e(KNOWN_MODULES[m].split(": ", 1)[-1])}</span></span></label>'
+                      for m in GAME_OPTIONS) + "</fieldset>")
     return f"""<form class="panel" method="post" action="/new">
   <label style="margin-bottom:12px">game<select name="preset"><option value="race">Race Condition</option>
   <option value="classic"{" selected" if v.get("preset") == "classic" else ""}>Contested Echoes (classic)</option></select></label>
-  <div class="grid">{seats}</div>{hint}{pw}{err(error)}
+  <div class="grid">{seats}</div>{mods}{hint}{pw}{err(error)}
   <p class="c">// bots are played by the server, so a game with bots keeps moving even when nobody has it open</p>
   <button class="btn" type="submit">create_game()</button>
 </form>"""

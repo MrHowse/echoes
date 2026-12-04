@@ -10,6 +10,8 @@ const VARIANTS = [
   { preset: "race", final_cascade: false }, { preset: "race", turn_structure: "hold" },
   { preset: "race", sheet_deck: "all" }, { preset: "race", sheet_distances: [2, 3] },
   { preset: "race", sheet_deck: "all", register_bits: 5, sheet_distances: [2, 3] },
+  { preset: "race", modules: ["lock-and-load"] }, { preset: "race", modules: ["secret-locks"] },
+  { preset: "race", modules: ["lock-and-load", "secret-locks"] },
 ];
 const games = [];
 let g = 0;
@@ -26,7 +28,7 @@ for (const variant of VARIANTS) {
       while (!s.gameOver) {
         // mix of random and greedy so commits/manipulations both get exercised
         const a = bot.random() < 0.5 ? E.botMove(s, "random", bot) : E.botMove(s, "greedy", bot);
-        actions.push({ kind: a.kind, card: a.card, targets: a.targets });
+        actions.push({ kind: a.kind, card: a.card, targets: a.targets, ...(a.extra ? { extra: a.extra } : {}) });
         E.step(s, a);
       }
       games.push({ n, config: variant, shuffles: rng.trace, actions, log: s.log.slice(1),
