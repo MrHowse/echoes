@@ -1,0 +1,24 @@
+# Race Condition online server as a systemd *user* service (no root, no username to edit).
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/race-condition.service ~/.config/systemd/user/
+#   cp deploy/race-condition.env.example ~/.config/race-condition.env   # then edit it
+#   chmod 600 ~/.config/race-condition.env
+#   systemctl --user daemon-reload && systemctl --user enable --now race-condition
+#   sudo loginctl enable-linger "$USER"      # start at boot, without anyone logging in
+# Logs: journalctl --user -u race-condition -f
+#
+# It listens on 127.0.0.1 only: put a reverse proxy or a Cloudflare Tunnel in front of it.
+
+[Unit]
+Description=Race Condition online server
+
+[Service]
+WorkingDirectory=%h/echoes
+EnvironmentFile=%h/.config/race-condition.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m echoes.server --host 127.0.0.1 --data %h/race-games
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

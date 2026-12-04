@@ -79,6 +79,18 @@ python -m echoes.server --host 0.0.0.0 --port 8000 --password CHANGE-ME --public
 - `PORT`, `RACE_PASSWORD` and `RACE_PUBLIC_URL` can be set as environment variables
   instead of flags.
 
+### Running it on a small server (e.g. a Raspberry Pi)
+
+Needs Python 3.11 or newer and nothing else (tested on 3.11 and 3.13).
+`deploy/race-condition.service` runs it as a systemd user service listening on 127.0.0.1;
+the commands are at the top of that file. Settings live in `~/.config/race-condition.env`
+(template: `deploy/race-condition.env.example`): the password for creating games, the public
+address, the port and the optional notification settings. Put a Cloudflare Tunnel (or
+another reverse proxy with HTTPS) in front of it. Live updates use Server-Sent Events with
+a keep-alive at least every 20 seconds, so proxies with an idle timeout keep the connection open.
+Do not put a login page (such as Cloudflare Access) in front of the whole site: players open
+their seat links without an account.
+
 ### Turn notifications (slow games)
 
 Each player sets these up on their own seat page under `// notify me when it's my turn`:
