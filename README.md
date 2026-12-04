@@ -26,3 +26,29 @@ the parity fixtures: `node web/parity.js > tests/fixtures/parity.json`, then pyt
 
 `python -m echoes.workshop --games 100 --players 4,5 --bot mcfast` compares the
 turn-order variants in one table (see the docstring for how to read seat skew).
+
+## Online play
+
+`echoes/server.py` hosts Race Condition games for players on different machines,
+live or a move a day. Standard library only.
+
+```bash
+python -m echoes.server --host 0.0.0.0 --port 8000 --password CHANGE-ME --public-url https://games.example.org
+```
+
+- Open `/`, choose each seat (human, a bot or empty) and names, enter the password,
+  and you get an admin page with one private link per seat. Send each player their
+  own link privately: whoever holds a seat's link plays that seat.
+- The server runs the rules. Each browser receives only its own hand and program
+  sheet; other hands, other programs, the deck order and the seed never leave the
+  server. Every move is checked against the legal moves.
+- Bots move on the server (`--bot-delay` seconds apart). Moves are pushed to every
+  open page (Server-Sent Events); pages reconnect on their own.
+- Games are saved to `--data` (default `games/`) as seed + move list after every
+  move and replayed when the server restarts. Back up that folder; it holds the
+  seat links.
+- Plain HTTP only. Put it behind a reverse proxy or a host that provides HTTPS
+  before using it over the internet: links in plain HTTP can be read in transit.
+  `--public-url` makes the admin page print links with your public address.
+- `PORT`, `RACE_PASSWORD` and `RACE_PUBLIC_URL` can be set as environment variables
+  instead of flags.

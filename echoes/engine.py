@@ -449,3 +449,33 @@ def winners(state: GameState, rule: str | None = None) -> list[int]:
     key = [rank_key(rule, p.vp, p.programs, p.supply) for p in state.players]
     best = max(key)
     return [i for i, k in enumerate(key) if k == best]
+
+
+def validate(state: GameState, kind: str, card: int | None = None,
+             targets: tuple[int, ...] | list[int] = ()) -> Action | str:
+    """Check a requested move for the player to act (mirrors validate in
+    web/engine.js). Returns the canonical legal Action, or an error message.
+    legal_actions lists one copy per card type, so a request naming another
+    copy of the same type is matched by type and mapped back to its own id."""
+    legal = legal_actions(state)
+    key = lambda ts: tuple(sorted(ts))  # noqa: E731
+    want = key(targets)
+    if kind in ("execute", "bank"):
+        for a in legal:
+            if a.kind == kind:
+                return a
+        return "No captured data to decide on."
+    if kind == "play":
+        me = state.players[state.current]
+        if card is None or card not in me.hand:
+            return "That card is not in your hand."
+        name = state.table[card].name
+        for a in legal:
+            if a.kind == "play" and state.table[a.card].name == name and key(a.targets) == want:
+                mapped = tuple(card if t == a.card else t for t in a.targets)
+                return Action("play", card, mapped)
+        return "Not a legal play with those targets."
+    for a in legal:
+        if a.kind == kind and key(a.targets) == want:
+            return a
+    return "Not legal right now."

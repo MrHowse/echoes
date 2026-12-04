@@ -155,7 +155,8 @@ ol.rules li{margin-bottom:4px}
     <div class="hgrow"></div>
     <div class="chips" id="roundInfo"></div>
     <div class="acts">
-      <label class="note" for="speed">Bots</label>
+      <span class="chip" id="netChip" hidden></span>
+      <label class="note" for="speed" id="speedLbl">Bots</label>
       <select id="speed" aria-label="Bot speed">
         <option value="250">Fast</option><option value="800" selected>Normal</option>
         <option value="1600">Slow</option><option value="step">Step by step</option>
@@ -255,7 +256,9 @@ const X = Echoes;
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const COLORS = ["var(--A)", "var(--B)", "var(--C)", "var(--D)", "var(--E)"];
-const BOTNAME = { human: "Human", greedy: "Greedy bot", mc: "Monte Carlo bot", random: "Random bot" };
+const BOTNAME = { human: "Human", greedy: "Greedy bot", mcfast: "Monte Carlo bot", mc: "Monte Carlo bot", random: "Random bot" };
+// Online play: the server swaps null for {"token": "..."} (see echoes/server.py).
+const ONLINE = /*__ONLINE__*/null;
 const SEAT_OPTS = [["human", "Human"], ["greedy", "Greedy bot"], ["mc", "Monte Carlo bot"], ["random", "Random bot"], ["", "Empty"]];
 const RACE_TEXT = {
   plain: "", rally: "Place up to 2 locks on any cards",
@@ -273,11 +276,16 @@ let recent = [], fresh = new Set(), viewer = null, shownHuman = null, thinking =
 
 const humans = () => setup.seats.map((k, i) => (k === "human" ? i : -1)).filter((i) => i >= 0);
 const isHuman = (i) => setup.seats[i] === "human";
+// one viewer who sees only their own cards: a single human locally, or any online seat
+const solo = () => !!ONLINE || humans().length === 1;
+const seatName = (i) => (ONLINE && setup.names ? setup.names[i] : "") || BOTNAME[setup.seats[i]];
+const who = (i) => (ONLINE ? `${X.seatChar(i)} (${esc(seatName(i))})` : X.seatChar(i));
 const race = () => G.config.cpu_cycle === "turn";
 const payload = () => G.config.payload;
 const kindText = (k) => (race() ? RACE_TEXT[k] : X.KIND_TEXT[k]);
 const lockWord = (n) => (payload() ? `lock${n === 1 ? "" : "s"}` : `cube${n === 1 ? "" : "s"}`);
 const DOT = "\u00b7", ARROW = "\u2192";
+const eff = (e) => (payload() ? X.describeEffect(e).replace(/cube/g, "lock") : X.describeEffect(e));
 // Race Condition wording for engine log lines (the engine log itself stays shared with Python)
 function say(line) {
   if (!payload()) return line;
@@ -294,6 +302,7 @@ function say(line) {
 const fullConfig = () => (setup.kind === "race" ? { ...X.RACE_CONFIG, ...setup.config } : setup.config);
 
 function start(saved) {
+  if (ONLINE) return onlineStart();
   if (saved && saved.setup) { setup = saved.setup; boot(saved.history || []); }
   else boot([]);
 }
@@ -325,6 +334,11 @@ function apply(a) {
 function schedule() {
   clearTimeout(timer);
   $("nextBot").hidden = true;
+  if (ONLINE) {                       // the server runs bots; nobody shares this screen
+    document.title = (!G.gameOver && X.current(G) === viewer ? "Your move \u00b7 " : "") + "Race Condition";
+    if (G.gameOver && !endShown) { endShown = true; showEnd(); }
+    return;
+  }
   if (G.gameOver) { showEnd(); return; }
   const cur = X.current(G);
   if (isHuman(cur)) {
@@ -370,7 +384,7 @@ function claimHtml(tc) {
 // ---------- rendering ----------
 function render() {
   renderHeader(); renderPlayers(); renderTrack(); renderAction(); renderRecent(); renderLog();
-  window.claude?.hot?.snapshot?.(() => ({ setup, history }));
+  if (!ONLINE) window.claude?.hot?.snapshot?.(() => ({ setup, history }));
 }
 
 function renderHeader() {
@@ -389,21 +403,21 @@ function renderPlayers() {
   const cur = G.gameOver ? -1 : X.current(G);
   $("players").innerHTML = G.players.map((p, i) => {
     const kind = setup.seats[i];
-    const me = viewer === i && humans().length === 1 ? " (you)" : "";
+    const me = viewer === i && solo() ? " (you)" : "";
     const status = thinking === i ? "thinking..." : (cur === i ? (G.decisions.length ? "deciding" : "to play") : "");
     const leads = X.trackCards(G).filter((tc) => X.claimant(tc, G) === i);
     const tokens = G.config.turn_structure === "hold" ? `<span>actions left ${G.tokens[i]}${G.passed[i] ? ", passed" : ""}</span>` : "";
     let reg = "";
     if (payload()) {
       const sh = G.sheets[i];
-      const mine = viewer === i && (humans().length === 1 || cur === i) || G.gameOver;
+      const mine = viewer === i && (solo() || cur === i);
       const done = p.programs;
       reg = `<div class="reg">${bitsHtml(G.registers[i], mine && sh ? sh.out : undefined)}<span class="hexv">${X.hex(G.registers[i])}</span>
         <span class="prog">${sh ? (mine ? `program <b class="mono">${X.hex(sh.inp)} ${ARROW} ${X.hex(sh.out)}</b>, ${X.bits(G.registers[i] ^ sh.out)} bit${X.bits(G.registers[i] ^ sh.out) === 1 ? "" : "s"} to flip, +${sh.bonus}` : "program secret") : "no program"}${done ? ` ${DOT} ${done} done` : ""}</span></div>`;
     }
     const claimTxt = payload() ? `leads ${leads.length} card${leads.length === 1 ? "" : "s"}` : `+${leads.reduce((a, tc) => a + G.table[tc.card].echo.vp, 0)} on track`;
     return `<div class="pl${cur === i ? " turn" : ""}" style="--pc:${COLORS[i]}">
-      <div class="top"><span class="nm">${payload() ? "Virus " : ""}${X.seatChar(i)}${me}</span><span class="who">${esc(BOTNAME[kind])}${status ? ` ${DOT} ` + status : ""}</span></div>
+      <div class="top"><span class="nm">${payload() ? "Virus " : ""}${X.seatChar(i)}${me}</span><span class="who">${esc(seatName(i))}${status ? ` ${DOT} ` + status : ""}</span></div>
       <div class="top" style="margin-top:6px"><span class="vp">${p.vp} <small>VP</small></span><span>${claimTxt}</span></div>
       ${reg}
       <div class="row"><span class="cubes">${'<i class="cube"></i>'.repeat(p.supply)}</span><span>${p.supply} ${lockWord(p.supply)} ready, ${p.reserve} to earn</span><span>${p.hand.length} card${p.hand.length === 1 ? "" : "s"}</span>${tokens}</div>
@@ -489,7 +503,7 @@ function renderAction() {
   const me = viewer !== null ? G.players[viewer] : null;
   let prompt = "", acts = "", decide = "";
   if (G.gameOver) prompt = "The game is over.";
-  else if (!myTurn) prompt = thinking !== null ? `<b>${X.seatChar(thinking)}</b> is thinking...` : `Waiting for <b>${X.seatChar(cur)}</b>.`;
+  else if (!myTurn) prompt = thinking !== null ? `<b>${who(thinking)}</b> is thinking...` : `Waiting for <b>${who(cur)}</b>.`;
   else if (deciding) {
     const card = G.decisions[0][1];
     prompt = `You captured the data from <b>${esc(X.cardName(G, card))}</b>: ${pipsHtml(G.data[card])}`;
@@ -506,7 +520,7 @@ function renderAction() {
     if (ui.mode === "commit") prompt = `Tap up to ${max} card${max > 1 ? "s" : ""} to place ${lockWord(2)} (tap twice to stack). <b>${n}/${max}</b>`;
     else if (ui.mode === "rally") prompt = `${esc(ct.name)}: tap up to ${max} card${max !== 1 ? "s" : ""} for extra ${lockWord(2)}, or put them on this card. <b>${n}/${max}</b>`;
     else if (ui.mode === "target") prompt = `${esc(ct.name)}: tap ${max} card${max > 1 ? "s" : ""} in the ${race() ? "stack" : "track"}. <b>${n}/${max}</b>`;
-    else prompt = `Load <b>${esc(ct.name)}</b>? ${esc([kindText(ct.kind), X.describeEffect(ct.now) !== "-" ? "Now: " + X.describeEffect(ct.now) : ""].filter(Boolean).join(". "))}. It goes to the ${race() ? "back of the stack" : "Incoming lane"}${me.supply ? ` with one of your ${lockWord(2)}` : ""}.`;
+    else prompt = `Load <b>${esc(ct.name)}</b>? ${esc([kindText(ct.kind), eff(ct.now) !== "-" ? "Now: " + eff(ct.now) : ""].filter(Boolean).join(". "))}. It goes to the ${race() ? "back of the stack" : "Incoming lane"}${me.supply ? ` with one of your ${lockWord(2)}` : ""}.`;
     acts = `<button class="btn primary" data-act="confirm">${ui.mode === "commit" ? "Place" : "Load card"}</button>
       ${ui.mode === "rally" && n < max ? `<button class="btn" data-act="self">${lockWord(1)} on this card</button>` : ""}
       ${n ? `<button class="btn" data-act="clear">Clear picks</button>` : ""}
@@ -516,13 +530,13 @@ function renderAction() {
   $("decide").innerHTML = decide;
   $("acts").innerHTML = acts;
   $("err").textContent = ui.err;
-  const showHand = me && (myTurn || humans().length === 1);
+  const showHand = me && (myTurn || solo());
   const handOff = !myTurn || deciding;
   $("hand").innerHTML = !showHand ? (viewer === null ? `<p class="note">All seats are bots. Watch, or start a new game with a human seat.</p>` : "") :
     me.hand.map((c) => {
       const ct = G.table[c];
       const kt = kindText(ct.kind);
-      const now = X.describeEffect(ct.now);
+      const now = eff(ct.now);
       return `<button class="hcard${ui.card === c ? " sel" : ""}${handOff ? " off" : ""}" data-hand="${c}" ${handOff ? 'tabindex="-1"' : ""}>
         <span class="n${payload() ? " mono" : ""}">${esc(ct.name)}</span>
         ${kt ? `<span class="k">${esc(kt)}</span>` : ""}
@@ -569,16 +583,73 @@ function renderRef() {
   const isRace = setup.kind === "race";
   $("ref").innerHTML = isRace
     ? `<tr><th>Card</th><th>Copies</th><th>Instruction</th><th>Data on the copies</th></tr>` + deck.map((ct) =>
-      `<tr><td class="mono"><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc([RACE_TEXT[ct.kind], X.describeEffect(ct.now) !== "-" ? X.describeEffect(ct.now) : ""].filter(Boolean).join("; ") || "none")}</td><td class="mono">${ct.data.map(X.hex).join(" ")}</td></tr>`).join("")
+      `<tr><td class="mono"><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc([RACE_TEXT[ct.kind], eff(ct.now) !== "-" ? eff(ct.now) : ""].filter(Boolean).join("; ") || "none")}</td><td class="mono">${ct.data.map(X.hex).join(" ")}</td></tr>`).join("")
     : `<tr><th>Card</th><th>Copies</th><th>NOW</th><th>ECHO</th></tr>` + deck.map((ct) =>
-      `<tr><td><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc((X.KIND_TEXT[ct.kind] ? X.KIND_TEXT[ct.kind] + "; " : "") + X.describeEffect(ct.now))}</td><td>${esc(X.describeEffect(ct.echo))}</td></tr>`).join("");
+      `<tr><td><b>${esc(ct.name)}</b></td><td>${ct.count}</td><td>${esc((X.KIND_TEXT[ct.kind] ? X.KIND_TEXT[ct.kind] + "; " : "") + eff(ct.now))}</td><td>${esc(X.describeEffect(ct.echo))}</td></tr>`).join("");
 }
 
 // ---------- input ----------
 function submit(want) {
   const r = X.validate(G, want);
   if (typeof r === "string") { ui.err = r; render(); return; }
+  if (ONLINE) return sendMove(r);
   apply(r);
+}
+
+// ---------- online ----------
+let endShown = false, sending = false, gameId = null, es = null;
+function onlineStart() {
+  for (const id of ["speed", "speedLbl", "newBtn", "againBtn", "endSetup"]) $(id).hidden = true;
+  $("netChip").hidden = false;
+  netStatus("Connecting...");
+  fetch(`/api/${ONLINE.token}/state`).then((r) => r.json()).then(applyView).catch(() => netStatus("Offline"));
+  connect();
+}
+function netStatus(t) { $("netChip").textContent = t; }
+function connect() {
+  es = new EventSource(`/api/${ONLINE.token}/events`);
+  es.onopen = () => netStatus("Online");
+  es.onmessage = (ev) => { try { applyView(JSON.parse(ev.data)); } catch (e) { console.warn(e); } };
+  es.onerror = () => netStatus("Reconnecting...");   // EventSource retries by itself
+}
+function applyView(v) {
+  if (G && gameId === v.gameId && v.version < G.version) return;   // stale
+  const first = gameId !== v.gameId;
+  if (first) {
+    gameId = v.gameId;
+    setup = { kind: v.preset, seats: v.seats.map((x) => x.kind), names: v.seats.map((x) => x.name), config: v.overrides, seed: 0 };
+    G = X.newGame(v.n, fullConfig(), 1);
+    viewer = shownHuman = v.seat;
+    recent = [];
+  }
+  const before = first ? Math.max(1, v.state.log.length - 40) : G.log.length;
+  const cur0 = first ? -1 : X.current(G);
+  Object.assign(G, v.state);
+  G.version = v.version;
+  let group = null;
+  for (const line of v.state.log.slice(before)) {   // group new log lines into moves
+    if (/^R\d+ \w:/.test(line) || line.startsWith("--") || !group) { group = [line]; recent.push(group); }
+    else group.push(line);
+  }
+  if (recent.length > 40) recent = recent.slice(-40);
+  fresh = new Set();
+  if (first || X.current(G) !== cur0) ui = { card: null, mode: null, targets: [], err: "" };
+  if (first) { renderRules(); renderRef(); }
+  render(); schedule();
+}
+function sendMove(a) {
+  if (sending) return;
+  sending = true;
+  fetch(`/api/${ONLINE.token}/action`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: a.kind, card: a.card ?? null, targets: a.targets || [] }) })
+    .then(async (r) => {
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) { ui.err = body.error || "The server refused that move."; render(); return; }
+      if (a.kind === "play") fresh = new Set([a.card]); else if (a.kind === "commit") fresh = new Set(a.targets);
+      applyView(body);
+    })
+    .catch(() => { ui.err = "Could not reach the server. Try again."; render(); })
+    .finally(() => { sending = false; });
 }
 
 document.addEventListener("click", (ev) => {
@@ -640,11 +711,12 @@ function showEnd() {
   const w = X.winners(G);
   const order = G.players.map((p, i) => i).sort((a, b) => X.compareRank(X.rankKey(G, G.players[b]), X.rankKey(G, G.players[a])));
   const done = (i) => G.players[i].programs;
-  $("endTitle").textContent = w.length > 1 ? `Shared win: ${w.map(X.seatChar).join(" and ")}` : `${payload() ? "Virus " : ""}${X.seatChar(w[0])} wins`;
-  $("endRank").innerHTML = order.map((i) => `<div style="--pc:${COLORS[i]}"><span>${X.seatChar(i)} ${DOT} ${esc(BOTNAME[setup.seats[i]])}${payload() ? ` ${DOT} ${done(i)} program${done(i) === 1 ? "" : "s"}` : ""}</span><span>${G.players[i].vp} VP</span></div>`).join("");
+  const nm = (i) => (ONLINE ? `${X.seatChar(i)} (${seatName(i)})` : X.seatChar(i));
+  $("endTitle").textContent = w.length > 1 ? `Shared win: ${w.map(nm).join(" and ")}` : `${payload() ? "Virus " : ""}${nm(w[0])} wins`;
+  $("endRank").innerHTML = order.map((i) => `<div style="--pc:${COLORS[i]}"><span>${X.seatChar(i)} ${DOT} ${esc(seatName(i))}${payload() ? ` ${DOT} ${done(i)} program${done(i) === 1 ? "" : "s"}` : ""}</span><span>${G.players[i].vp} VP</span></div>`).join("");
   const st = G.stats;
   $("endStats").textContent = payload()
-    ? `${st.echoes} cards executed, ${st.stolen} hijacked, ${st.sheets} programs completed. Seed ${setup.seed}.`
+    ? `${st.echoes} cards executed, ${st.stolen} hijacked, ${st.sheets} programs completed.${ONLINE ? "" : ` Seed ${setup.seed}.`}`
     : `${st.echoes} echoes resolved, ${st.stolen} stolen, ${st.fizzled} fizzled. Seed ${setup.seed}.`;
   const [p1, p2] = order.map((i) => G.players[i]);
   if (w.length === 1 && p2 && p1.vp === p2.vp) {

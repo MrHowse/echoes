@@ -1,0 +1,467 @@
+"""Online play server for Race Condition (standard library only).
+
+  python -m echoes.server --port 8000
+  python -m echoes.server --host 0.0.0.0 --port 8000 --password letmein --data games
+
+How it works
+- The server owns every game. It runs the Python rules engine and the Python bots.
+- Each seat has a secret join link (/play/<token>). Whoever holds the link is that seat.
+- A browser only ever receives its own seat's view: its own hand and program, everyone's
+  public information, and counts for everything else. The seed and deck order never leave
+  the server, so the client cannot reconstruct hidden cards.
+- Moves are POSTed and checked against the legal moves; updates are pushed to every open
+  page with Server-Sent Events, so live play and slow play (days) both work.
+- Every game is saved as JSON (seed + move list) and replayed on restart.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import random
+import re
+import secrets
+import threading
+import time
+from dataclasses import replace
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from .bots import BOTS, make_bot
+from .config import GameConfig, race_condition
+from .engine import Action, step, validate
+from .state import GameState, new_game
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+SEAT_KINDS = ("human", "greedy", "mcfast", "mc", "random")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+MAX_BODY = 16_384
+
+
+def make_config(preset: str, overrides: dict) -> GameConfig:
+    fixed = {k: tuple(v) if isinstance(v, list) else v for k, v in overrides.items()}
+    if preset == "race":
+        return race_condition(**fixed)
+    return replace(GameConfig(), **fixed)
+
+
+class Game:
+    """One game: authoritative state, its seats and its move history."""
+
+    def __init__(self, gid: str, preset: str, overrides: dict, seed: int, seats: list[dict],
+                 admin: str, created: float, store: Path | None, bot_delay: float):
+        self.id, self.preset, self.overrides, self.seed = gid, preset, overrides, seed
+        self.seats, self.admin, self.created = seats, admin, created
+        self.store, self.bot_delay = store, bot_delay
+        self.state: GameState = new_game(len(seats), make_config(preset, overrides), seed=seed)
+        self.history: list[Action] = []
+        self.version = 0
+        self.cond = threading.Condition()
+        self.bots = {i: make_bot(s["kind"]) for i, s in enumerate(seats) if s["kind"] != "human"}
+        self.bot_rng = random.Random(seed * 7919 + 1)
+        self._bot_thread: threading.Thread | None = None
+
+    # ---- persistence ------------------------------------------------------
+    def to_json(self) -> dict:
+        return dict(id=self.id, preset=self.preset, overrides=self.overrides, seed=self.seed,
+                    seats=self.seats, admin=self.admin, created=self.created,
+                    history=[[a.kind, a.card, list(a.targets)] for a in self.history])
+
+    def save(self) -> None:
+        if self.store is None:
+            return
+        path = self.store / f"{self.id}.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.to_json()))
+        os.replace(tmp, path)
+
+    @classmethod
+    def from_json(cls, d: dict, store: Path | None, bot_delay: float) -> Game:
+        g = cls(d["id"], d["preset"], d["overrides"], d["seed"], d["seats"], d["admin"],
+                d["created"], store, bot_delay)
+        for kind, card, targets in d["history"]:
+            a = Action(kind, card, tuple(targets))
+            step(g.state, a)
+            g.history.append(a)
+        g.version = len(g.history)
+        return g
+
+    # ---- moves ------------------------------------------------------------
+    def move(self, seat: int, kind: str, card, targets) -> str | None:
+        """Apply a human move. Returns an error message, or None on success."""
+        with self.cond:
+            s = self.state
+            if s.game_over:
+                return "The game is over."
+            if s.current != seat:
+                return "It is not your turn."
+            if self.seats[seat]["kind"] != "human":
+                return "That seat is played by a bot."
+            if kind not in ("play", "draw", "commit", "pass", "execute", "bank"):
+                return "Unknown move."
+            if card is not None and not isinstance(card, int):
+                return "Bad card."
+            if not isinstance(targets, list) or len(targets) > 4 or not all(isinstance(t, int) for t in targets):
+                return "Bad targets."
+            a = validate(s, kind, card, tuple(targets))
+            if isinstance(a, str):
+                return a
+            self._apply(a)
+            return None
+
+    def _apply(self, a: Action) -> None:  # caller holds self.cond
+        step(self.state, a)
+        self.history.append(a)
+        self.version += 1
+        self.save()
+        self.cond.notify_all()
+        self._ensure_bots()
+
+    def _ensure_bots(self) -> None:  # caller holds self.cond
+        s = self.state
+        if s.game_over or self.seats[s.current]["kind"] == "human":
+            return
+        if self._bot_thread is None:
+            self._bot_thread = threading.Thread(target=self._bot_loop, daemon=True)
+            self._bot_thread.start()
+
+    def _bot_loop(self) -> None:
+        while True:
+            with self.cond:
+                s = self.state
+                if s.game_over or self.seats[s.current]["kind"] == "human":
+                    self._bot_thread = None
+                    return
+                seat, version = s.current, self.version
+                view = s.determinize(seat, self.bot_rng)   # bots never see hidden cards
+                quick = bool(s.decisions)
+            time.sleep(min(self.bot_delay, 0.4) if quick else self.bot_delay)
+            action = self.bots[seat].choose(view, seat, self.bot_rng)
+            with self.cond:
+                if self.version == version:
+                    self._apply(action)
+
+    # ---- what one seat may see --------------------------------------------
+    def view(self, seat: int) -> dict:
+        with self.cond:
+            s = self.state
+            log = list(s.log)
+            if log and log[0].startswith("New game"):
+                log[0] = f"New game: {s.num_players} players"          # never reveal the seed
+
+            def sheet(i):
+                sh = s.sheets[i] if i < len(s.sheets) else None
+                if sh is None:
+                    return None
+                if i == seat:
+                    return dict(inp=sh.inp, out=sh.out, bonus=sh.bonus)
+                return dict(hidden=True)
+
+            state = dict(
+                players=[dict(hand=list(p.hand) if i == seat else [-1] * len(p.hand), supply=p.supply,
+                              reserve=p.reserve, vp=p.vp, programs=p.programs)
+                         for i, p in enumerate(s.players)],
+                deck=[-1] * len(s.deck), discard=list(s.discard),
+                slots=[[dict(card=tc.card, owner=tc.owner, cubes=list(tc.cubes)) for tc in slot]
+                       for slot in s.slots],
+                pending=[dict(seat=p.seat, card=p.card, kind=p.kind, targets=list(p.targets))
+                         for p in s.pending],
+                round=s.round, turnInRound=s.turn_in_round, startSeat=s.start_seat,
+                order=list(s.order), tokens=list(s.tokens), passed=list(s.passed),
+                gameOver=s.game_over, ending=s.ending, log=log, lastEvents=[],
+                stats=dict(echoes=s.stats.echoes, stolen=s.stats.stolen, fizzled=s.stats.fizzled,
+                           sheets=s.stats.sheets, active=s.stats.active_captures, actions={}),
+                data=list(s.data), registers=list(s.registers),
+                sheets=[sheet(i) for i in range(s.num_players)], sheetDeck=[],
+                decisions=[[d[0], d[1]] for d in s.decisions],
+            )
+            return dict(gameId=self.id, version=self.version, seat=seat, n=s.num_players,
+                        preset=self.preset, overrides=self.overrides,
+                        seats=[dict(kind=x["kind"], name=x["name"]) for x in self.seats], state=state)
+
+
+class Lobby:
+    """All games on this server, found by their secret tokens."""
+
+    def __init__(self, store: Path | None, bot_delay: float = 1.2):
+        self.store, self.bot_delay = store, bot_delay
+        self.games: dict[str, Game] = {}
+        self.tokens: dict[str, tuple[Game, int | None]] = {}   # None = the creator's admin link
+        self.lock = threading.Lock()
+        if store is not None:
+            store.mkdir(parents=True, exist_ok=True)
+            for f in sorted(store.glob("*.json")):
+                try:
+                    self._index(Game.from_json(json.loads(f.read_text()), store, bot_delay))
+                except Exception as e:  # a broken file should not stop the server
+                    print(f"skipping {f.name}: {e}")
+            for g in self.games.values():
+                with g.cond:
+                    g._ensure_bots()
+
+    def _index(self, g: Game) -> None:
+        self.games[g.id] = g
+        self.tokens[g.admin] = (g, None)
+        for i, s in enumerate(g.seats):
+            self.tokens[s["token"]] = (g, i)
+
+    def create(self, preset: str, seats: list[tuple[str, str]], overrides: dict | None = None,
+               seed: int | None = None) -> Game:
+        if preset not in ("race", "classic"):
+            raise ValueError("unknown game")
+        if not 2 <= len(seats) <= 5:
+            raise ValueError("choose 2 to 5 seats")
+        for kind, _ in seats:
+            if kind not in SEAT_KINDS or (kind != "human" and kind not in BOTS):
+                raise ValueError(f"unknown seat type {kind!r}")
+        rows = [dict(kind=k, name=(n or "").strip()[:24] or ("Player" if k == "human" else ""),
+                     token=secrets.token_urlsafe(18)) for k, n in seats]
+        g = Game(secrets.token_hex(4), preset, overrides or {},
+                 seed if seed is not None else secrets.randbelow(2**31 - 1) + 1,
+                 rows, secrets.token_urlsafe(18), time.time(), self.store, self.bot_delay)
+        with self.lock:
+            self._index(g)
+        with g.cond:
+            g.save()
+            g._ensure_bots()
+        return g
+
+    def find(self, token: str) -> tuple[Game, int | None] | None:
+        if not TOKEN_RE.match(token or ""):
+            return None
+        return self.tokens.get(token)
+
+
+# ---------------------------------------------------------------------------
+# HTTP
+# ---------------------------------------------------------------------------
+
+PAGE_CSS = """<style>
+:root{color-scheme:dark;--pcb:#0d3a2b;--pcb2:#0a2f23;--well:#0a281e;--edge:#2b6b54;--ink:#eef5f0;--mute:#a9c4b8;--led:#3fe0e2;--copper:#c98a4b}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--pcb);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:28px max(4vw,16px)}h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 6px;letter-spacing:-.02em}
+.sub{color:var(--mute);margin:0 0 22px}.panel{background:var(--well);border:1px solid var(--edge);border-radius:14px;padding:16px;margin-bottom:16px}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}select,input{font:16px Rubik,system-ui,sans-serif;background:var(--pcb2);color:var(--ink);border:1px solid var(--edge);border-radius:8px;min-height:42px;padding:0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}.btn{font:600 16px Rubik,system-ui,sans-serif;min-height:46px;padding:0 18px;border-radius:10px;border:1px solid var(--led);background:var(--led);color:#04282a;cursor:pointer}
+.link{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid #ffffff18}.link code{font:13px "IBM Plex Mono",ui-monospace,monospace;overflow-wrap:anywhere;color:var(--led)}
+.err{color:#ffb4a8}a{color:var(--led)}.note{color:var(--mute);font-size:14px}
+</style>"""
+FONTS = ('<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800'
+         '&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">')
+SEAT_LABEL = {"human": "Human", "greedy": "Greedy bot (quick)", "mcfast": "Monte Carlo bot",
+              "mc": "Monte Carlo bot (strong, slow)", "random": "Random bot", "": "Empty"}
+
+
+def page(title: str, body: str) -> bytes:
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
+            f'content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title>'
+            f'{FONTS}{PAGE_CSS}</head><body><div class="wrap">{body}</div></body></html>').encode()
+
+
+def new_game_form(error: str = "", need_password: bool = False) -> bytes:
+    defaults = ["human", "human", "greedy", ""]
+    seats = "".join(
+        f'<div><label>Seat {chr(65 + i)}<select name="seat{i}">'
+        + "".join(f'<option value="{k}"{" selected" if k == (defaults + [""])[i] else ""}>{v}</option>'
+                  for k, v in SEAT_LABEL.items())
+        + f'</select></label><label style="margin-top:6px">Name<input name="name{i}" maxlength="24" '
+          f'placeholder="optional"></label></div>' for i in range(5))
+    pw = ('<label style="margin-top:12px">Server password<input name="password" type="password" '
+          'required></label>') if need_password else ""
+    err = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    return page("New online game", f"""
+<h1>Race Condition online</h1><p class="sub">Create a game, then send each player their own secret link.</p>
+<form class="panel" method="post" action="/new">
+  <label style="margin-bottom:12px">Game<select name="preset"><option value="race">Race Condition</option>
+  <option value="classic">Contested Echoes (classic)</option></select></label>
+  <div class="grid">{seats}</div>{pw}{err}
+  <p class="note">Bots are played by the server, so a game with bots keeps moving even when nobody has it open.</p>
+  <button class="btn" type="submit">Create game</button>
+</form>""")
+
+
+def admin_page(g: Game, base: str) -> bytes:
+    rows = "".join(
+        f'<div class="link"><b>Seat {chr(65 + i)}</b><span>{html.escape(s["name"]) or SEAT_LABEL.get(s["kind"], s["kind"])} '
+        + (f'<span class="note">(human)</span>' if s["kind"] == "human" else "") + '</span>'
+        + (f'<span></span><code>{html.escape(base)}/play/{s["token"]}</code>' if s["kind"] == "human" else "")
+        + "</div>" for i, s in enumerate(g.seats))
+    st = g.state
+    status = "Game over" if st.game_over else f"Round {st.round}, waiting for seat {chr(65 + st.current)}"
+    return page("Game links", f"""
+<h1>Game {g.id}</h1><p class="sub">{status}. Keep this page's address private: it is the only place these links are listed.</p>
+<div class="panel"><p class="note" style="margin-top:0">Send each human player their own link, privately. Anyone with a link plays that seat.</p>{rows}</div>""")
+
+
+class Handler(BaseHTTPRequestHandler):
+    lobby: Lobby
+    password: str | None = None
+    public_url: str | None = None
+    server_version = "RaceCondition/1"
+
+    def log_message(self, fmt, *args):  # quieter log, no tokens
+        path = re.sub(r"/(play|api|game)/[A-Za-z0-9_-]+", r"/\1/<token>", self.path)
+        print(f"{self.address_string()} {self.command} {path} -> {args[1] if len(args) > 1 else ''}")
+
+    def base_url(self) -> str:
+        if self.public_url:
+            return self.public_url.rstrip("/")
+        proto = self.headers.get("X-Forwarded-Proto", "http")
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "localhost"
+        return f"{proto}://{host}"
+
+    def send(self, code: int, body: bytes, ctype: str = "text/html; charset=utf-8", extra: dict | None = None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")       # links carry secret tokens
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json(self, code: int, obj) -> None:
+        self.send(code, json.dumps(obj).encode(), "application/json")
+
+    def body(self) -> bytes:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            raise ValueError("request too large")
+        return self.rfile.read(n)
+
+    # ---- GET ----
+    def do_GET(self):
+        parts = [p for p in self.path.split("?")[0].split("/") if p]
+        if not parts:
+            return self.send(200, new_game_form(need_password=bool(self.password)))
+        if parts == ["healthz"]:
+            return self.send(200, b"ok", "text/plain")
+        if len(parts) == 2 and parts[0] == "play":
+            hit = self.lobby.find(parts[1])
+            if not hit or hit[1] is None:
+                return self.send(404, page("Not found", "<h1>Link not found</h1><p>Check the link you were sent.</p>"))
+            return self.send(200, board_html(parts[1]))
+        if len(parts) == 2 and parts[0] == "game":
+            hit = self.lobby.find(parts[1])
+            if not hit or hit[1] is not None:
+                return self.send(404, page("Not found", "<h1>Link not found</h1>"))
+            return self.send(200, admin_page(hit[0], self.base_url()))
+        if len(parts) == 3 and parts[0] == "api":
+            hit = self.lobby.find(parts[1])
+            if not hit or hit[1] is None:
+                return self.json(404, {"error": "unknown link"})
+            game, seat = hit
+            if parts[2] == "state":
+                return self.json(200, game.view(seat))
+            if parts[2] == "events":
+                return self.events(game, seat)
+        self.send(404, page("Not found", "<h1>Not found</h1>"))
+
+    def events(self, game: Game, seat: int) -> None:
+        """Server-Sent Events: push this seat's view whenever the game changes."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        last = -1
+        try:
+            while True:
+                with game.cond:
+                    if game.version == last:
+                        game.cond.wait(timeout=20)
+                    changed = game.version != last
+                if changed:
+                    v = game.view(seat)
+                    last = v["version"]
+                    self.wfile.write(b"data: " + json.dumps(v).encode() + b"\n\n")
+                else:
+                    self.wfile.write(b": ping\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return
+
+    # ---- POST ----
+    def do_POST(self):
+        parts = [p for p in self.path.split("?")[0].split("/") if p]
+        try:
+            raw = self.body()
+        except ValueError:
+            return self.json(413, {"error": "request too large"})
+        if parts == ["new"]:
+            form = {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace")).items()}
+            if self.password and not secrets.compare_digest(form.get("password", ""), self.password):
+                return self.send(403, new_game_form("Wrong password.", True))
+            seats = [(form.get(f"seat{i}", ""), form.get(f"name{i}", "")) for i in range(5)]
+            seats = [s for s in seats if s[0]]
+            try:
+                g = self.lobby.create(form.get("preset", "race"), seats)
+            except ValueError as e:
+                return self.send(400, new_game_form(str(e), bool(self.password)))
+            return self.send(303, b"", extra={"Location": f"/game/{g.admin}"})
+        if len(parts) == 3 and parts[0] == "api" and parts[2] == "action":
+            hit = self.lobby.find(parts[1])
+            if not hit or hit[1] is None:
+                return self.json(404, {"error": "unknown link"})
+            game, seat = hit
+            try:
+                req = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                return self.json(400, {"error": "bad request"})
+            if not isinstance(req, dict):
+                return self.json(400, {"error": "bad request"})
+            err = game.move(seat, req.get("kind"), req.get("card"), req.get("targets", []))
+            if err:
+                return self.json(409, {"error": err})
+            return self.json(200, game.view(seat))
+        self.json(404, {"error": "not found"})
+
+
+def board_html(token: str) -> bytes:
+    """The browser board, with this seat's token baked in (read fresh, so edits show on reload)."""
+    app = (WEB / "app.html").read_text()
+    engine = (WEB / "engine.js").read_text()
+    online = json.dumps({"token": token})
+    doc = app.replace("/*__ENGINE__*/", engine).replace("/*__ONLINE__*/null", online)
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
+            'content="width=device-width,initial-scale=1"></head><body>' + doc + "</body></html>").encode()
+
+
+def serve(host: str, port: int, store: Path | None, password: str | None, public_url: str | None,
+          bot_delay: float) -> ThreadingHTTPServer:
+    Handler.lobby = Lobby(store, bot_delay)
+    Handler.password = password
+    Handler.public_url = public_url
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd.daemon_threads = True
+    return httpd
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description="Race Condition online server")
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to accept connections from other machines")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))
+    ap.add_argument("--data", default="games", help="folder for saved games ('' = keep in memory only)")
+    ap.add_argument("--password", default=os.environ.get("RACE_PASSWORD"),
+                    help="required to create games (or set RACE_PASSWORD)")
+    ap.add_argument("--public-url", default=os.environ.get("RACE_PUBLIC_URL"),
+                    help="address players use, e.g. https://race.example.com (for the links shown)")
+    ap.add_argument("--bot-delay", type=float, default=1.2, help="seconds a bot waits before moving")
+    args = ap.parse_args(argv)
+    httpd = serve(args.host, args.port, Path(args.data) if args.data else None, args.password,
+                  args.public_url, args.bot_delay)
+    print(f"Race Condition server on http://{args.host}:{args.port}  (Ctrl+C to stop)")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
