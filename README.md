@@ -29,6 +29,24 @@ Pages carry a `<!--theme--><!--/theme-->` marker that `python web/build.py` (and
 fills with the theme and the fonts inlined, so each built page stays a single file. The build
 also refreshes the theme inside `docs/guide/race-condition-guide.html`.
 
+## Print and play
+
+Ready-made PDFs are in `print/`, in A4 and US Letter (`-a4` / `-letter`):
+
+- `race-condition-cards-*.pdf`: **double-sided, flip on the long edge.** 44 instruction cards,
+  40 program cards, 5 player aids (63 x 88 mm, poker size) and a sheet of tokens (register
+  tiles, locks, pid tags, markers). Sheet 1 is a duplex alignment test; print it first.
+- `race-condition-boards-*.pdf`: single-sided. Five virus boards, the CPU board, the tracks.
+- `race-condition-rules-*.pdf`: the rulebook, with setup for the physical pieces and
+  printing tips at the end.
+
+Print at 100% (actual size). Light ink: white paper, coloured text and outlines.
+`python -m echoes.pnp` rebuilds them from `echoes/pnp.py` (HTML in `web/dist/pnp/`, PDFs
+via Node and Playwright with `web/pnp_pdf.js`); `--html-only` skips the PDFs so you can
+print the HTML from a browser (margins: none, background graphics: on).
+
+The printed program deck is 40 cards, not the engine's 160; see `docs/RACE_CONDITION.md`.
+
 ## Workshop
 
 `python -m echoes.workshop --games 100 --players 4,5 --bot mcfast` compares the

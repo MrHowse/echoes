@@ -117,6 +117,38 @@ Seat win rates with the new rule: 3p 34 / 34 / 32 (skew 1.2), 4p 28 / 26 / 23 / 
 (skew 3.2, close to the edge of chance at this sample size; seat A is not always first
 because the scheduler sets turn order by score).
 
+## Print-and-play edition (4 Dec 2026)
+Physical pieces the engine does not need:
+- **pid tags** (7 per player): one goes on each card you load, so everyone can see who
+  loaded it after KILL removes its lock (needed for the loader tie rule and for cards
+  with no locks). The engine just remembers the owner.
+- **Boot token**: marks the start of the rotation that breaks scheduler ties; it moves one
+  seat clockwise each round (the engine's `start_seat`).
+- **Score markers** with a +40 back (track runs 0-39).
+
+Program deck: the engine deals from all 160 (input, output) pairs one or two bits apart.
+The printed deck is 40 cards with the same 2:3 mix (16 one-bit at 4 VP, 24 two-bit at 8 VP):
+each one-bit program uses every input and output once and flips each tile 4 times; each
+pair of tiles is flipped 4 times by the two-bit ones; every value is an input 2-3 times and
+an output 2-3 times (`PROGRAM_DECK` in `echoes/pnp.py`, checked in `tests/test_pnp.py`).
+
+Simulation, greedy bots in every seat, 1,000 games per row (seed 11). "Level" is the
+share of games where the top two finish level on VP before the tie-breaker:
+
+| Program deck | Players | Mean VP | Programs per player | Level | Seat wins % |
+|---|---|---|---|---|---|
+| all 160 | 2 | 14.2 | 1.25 | 3.7% | 48 / 52 |
+| all 160 | 3 | 13.4 | 1.27 | 9.2% | 37 / 33 / 30 |
+| all 160 | 4 | 13.6 | 1.35 | 13.4% | 29 / 24 / 23 / 24 |
+| all 160 | 5 | 13.7 | 1.42 | 14.0% | 19 / 22 / 19 / 19 / 22 |
+| printed 40 | 2 | 14.1 | 1.26 | 4.9% | 50 / 50 |
+| printed 40 | 3 | 13.5 | 1.29 | 8.8% | 34 / 36 / 30 |
+| printed 40 | 4 | 13.6 | 1.36 | 11.8% | 29 / 24 / 22 / 26 |
+| printed 40 | 5 | 13.9 | 1.44 | 14.9% | 21 / 19 / 19 / 21 / 20 |
+
+Reading: no difference beyond noise. Open question: should the digital game deal from the
+same 40 so both editions match exactly?
+
 ## Deliberately left out of v1
 - Operand cards (a second card sets JMP's distance). Good idea, but a third use per
   card is heavy for v1. Candidate for v2.

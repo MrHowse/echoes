@@ -20,11 +20,18 @@ MARK = re.compile(r"<!--theme-->.*?<!--/theme-->", re.S)
 
 
 @lru_cache(maxsize=1)
-def theme_block() -> str:
+def theme_css() -> str:
+    """web/theme.css with both fonts inlined as data URLs."""
     css = (WEB / "theme.css").read_text(encoding="utf-8")
     for name in ("monaspace-neon", "monaspace-radon"):
         data = base64.b64encode((WEB / "fonts" / f"{name}.woff2").read_bytes()).decode()
         css = css.replace(f"url(fonts/{name}.woff2)", f"url(data:font/woff2;base64,{data})")
+    return css
+
+
+@lru_cache(maxsize=1)
+def theme_block() -> str:
+    css = theme_css()
     js = (WEB / "theme.js").read_text(encoding="utf-8")
     return f"<!--theme--><style>\n{css}</style>\n<script>\n{js}</script><!--/theme-->"
 
