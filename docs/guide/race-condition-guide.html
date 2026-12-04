@@ -1,0 +1,415 @@
+<title>Race Condition Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a rulebook and coaching notes for a game night, plain and friendly
+   IDEA the game's own circuit board: every rule is shown with the real pieces from the browser table
+   PICTURE the whole game as one pipe: hand -> program stack -> CPU -> execute or bank, drawn with real cards
+   COLOUR card-stock paper ground, ink, solder-mask green panels for figures, cyan LED for lit bits, virus colours
+   TYPE Rubik 800 display + Rubik text, IBM Plex Mono for hex and instruction names
+   LAYOUT laptop: title band + full-width pipe figure, then text beside its figure; phone: one column, figures under their text */
+:root{color-scheme:light dark;--bg:light-dark(#f7f3ea,#0b2a20);--ink:light-dark(#1b221e,#eef5f0);--mute:light-dark(#56635c,#a9c4b8);--rule:light-dark(#ddd5c4,#24533f);--soft:light-dark(#efe8d8,#0f3528);--pcb:#0d3a2b;--pcb2:#0a2f23;--edge:#2b6b54;--copper:#c98a4b;--led:#3fe0e2;--card:#f7f3ea;--cink:#1d2420;--cmute:#5d6a63;--warn:light-dark(#9a5b00,#ffb547);--A:#e5484d;--B:#3e7bfa;--C:#e0b23a;--D:#9b6bff}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16.5px/1.6 Rubik,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1180px;margin:0 auto}
+.top{background:var(--pcb);color:#eef5f0;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.4rem)}
+h1{font-weight:800;font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
+h2{font-weight:800;font-size:clamp(26px,3.2vw,34px);line-height:1.1;letter-spacing:-.015em;margin:0 0 14px}
+h3{font-size:19px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:19px;color:#cfe3da;max-width:62ch}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+a{color:inherit}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.toc a{text-decoration:none;border:1px solid var(--edge);border-radius:20px;padding:6px 12px;font-size:14px;color:#eef5f0;background:var(--pcb2)}
+.toc a:hover{border-color:var(--led)}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,40px);align-items:start}
+.split.wide{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
+section+section{border-top:1px solid var(--rule)}
+ul,ol{padding-left:22px;margin:0 0 12px;max-width:68ch}
+li{margin-bottom:6px}
+.note{font-size:14px;color:var(--mute)}
+.key{background:var(--soft);border-left:5px solid var(--edge);border-radius:8px;padding:12px 16px;margin:14px 0;max-width:68ch}
+.key b:first-child{display:block;margin-bottom:2px}
+/* board pieces, always on circuit-board green */
+.board{background:var(--pcb);border:1px solid var(--edge);border-radius:16px;padding:14px;color:#eef5f0;box-shadow:inset 0 2px 14px rgba(0,0,0,.3)}
+.board .cap{font-size:14px;color:#a9c4b8;margin-top:10px}
+.pipe{display:grid;grid-template-columns:auto minmax(0,1.7fr) auto minmax(0,1fr);gap:12px;align-items:center;margin-top:24px}
+.step{font-size:13px;font-weight:700;color:var(--led);margin-bottom:6px}
+.hand{display:flex;gap:6px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch}
+.arrow{font-size:28px;color:var(--copper);text-align:center;font-weight:800}
+.cpu{background:#101a17;border:2px solid var(--copper);border-radius:12px;padding:10px 12px;min-width:110px}
+.cpu b{font:700 20px "IBM Plex Mono",monospace;color:var(--copper);display:block}
+.cpu span{font-size:13px;color:#a9c4b8}
+.fork{display:grid;gap:8px}
+.opt{border:1px solid var(--edge);border-radius:10px;padding:8px 10px;background:#0c3326;font-size:14px}
+.opt b{color:var(--led)}
+.c{background:var(--card);color:var(--cink);border-radius:9px;border-top:6px solid var(--own,#888);padding:6px 8px;font-size:13px;line-height:1.3;width:132px;position:relative}
+.c.front{box-shadow:0 0 0 3px var(--led)}
+.c.ghost{opacity:.45}
+.c .t{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 6px;font-weight:700}
+.c .t>span:first-child{white-space:nowrap}
+.c .n{font-family:"IBM Plex Mono",monospace}
+.c .by{font-size:11px;color:var(--cmute);font-weight:500}
+.c .l{display:flex;gap:6px;margin-top:5px;min-height:12px;flex-wrap:wrap}
+.c .w{font-size:11px;margin-top:4px;font-weight:700;padding:1px 6px;border-radius:5px;display:inline-block;background:color-mix(in srgb,var(--cl) 22%,white)}
+.c .w.h{background:var(--cl);color:#111}
+.c .tag{position:absolute;top:-11px;right:-4px;background:#ffb547;color:#2b1a00;border-radius:9px;padding:0 7px;font-weight:800;font-size:12px}
+.hc{width:96px;min-height:84px;display:flex;flex-direction:column;justify-content:space-between}
+.stk{display:inline-flex;gap:2px;align-items:center;font-weight:700;font-size:11px}
+.cube{width:10px;height:10px;border-radius:2px;background:var(--pc);box-shadow:inset 0 -2px 0 rgba(0,0,0,.3)}
+.pips{display:inline-flex;gap:3px;align-items:center}
+.pip{width:10px;height:10px;border-radius:50%;background:#d9d3c4;border:1px solid #b7ae9b}
+.pip.on{background:#0aa9ab;border-color:#067f80}
+.pips .hx{font:700 12px "IBM Plex Mono",monospace;margin-left:3px}
+.slot{display:flex;flex-direction:column;gap:3px}
+.pos{font-size:11px;font-weight:700;color:#a9c4b8}
+.pos.nx{color:var(--led)}
+.bits{display:inline-flex;gap:4px;vertical-align:middle}
+.bit{width:30px;height:36px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font:700 16px "IBM Plex Mono",monospace;background:#062019;color:#4d7a69;border:1px solid #1f5241}
+.bit.on{background:var(--led);color:#03302f;border-color:var(--led);box-shadow:0 0 10px rgba(63,224,226,.45)}
+.bit.x{outline:3px solid #ffb547;outline-offset:2px}
+.weights{display:inline-flex;gap:4px}
+.weights span{width:30px;text-align:center;font:700 12px "IBM Plex Mono",monospace;color:#a9c4b8}
+.calc{display:grid;grid-template-columns:auto auto auto;gap:6px 12px;align-items:center;font-size:14px}
+.calc .lb{color:#a9c4b8}
+.calc .hx{font:700 18px "IBM Plex Mono",monospace}
+.hexgrid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.hexgrid div{background:#0c3326;border:1px solid var(--edge);border-radius:6px;text-align:center;padding:4px 0;font:500 11px "IBM Plex Mono",monospace;color:#a9c4b8}
+.hexgrid b{display:block;font-size:17px;color:#eef5f0}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.choice{background:var(--soft);border-radius:12px;padding:14px;border-top:5px solid var(--edge)}
+.choice h3{margin:0 0 6px}
+.choice p{font-size:15px;margin:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+td.mono{white-space:nowrap}
+.tip{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;margin:0 0 18px;max-width:72ch}
+.tip .no{font:800 22px Rubik,sans-serif;color:var(--copper);text-align:right}
+.tip h3{margin:0 0 4px}
+.tip p{margin:0 0 6px}
+.bars{display:grid;gap:6px;margin:10px 0 14px;max-width:560px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.4em;gap:10px;align-items:center;font-size:14px}
+.bar i{display:block;height:16px;border-radius:4px;background:var(--edge)}
+.bar i.hi{background:var(--copper)}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 18px;max-width:900px}
+.dl dt{font-weight:700}
+.dl dd{margin:0;color:var(--mute)}
+.foot{font-size:14px;color:var(--mute)}
+@media(max-width:900px){.pipe{grid-template-columns:minmax(0,1fr)}.pipe .arrow{transform:rotate(90deg);line-height:1}.split,.split.wide{grid-template-columns:minmax(0,1fr)}.choices{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.hexgrid{grid-template-columns:repeat(4,minmax(0,1fr))}.c{width:118px}.dl{grid-template-columns:minmax(0,1fr)}.dl dd{margin-bottom:8px}table{font-size:13px}th,td{padding:6px 4px}}
+</style>
+
+<header class="band top">
+  <div class="in">
+    <h1>Race Condition: rules and strategy</h1>
+    <p class="lede">You are a computer virus. Load instructions into a shared program, grab the data you need as it runs, and rewrite your secret register before the other viruses rewrite theirs.</p>
+    <nav class="toc" aria-label="Contents">
+      <a href="#quick">60-second version</a><a href="#pieces">The pieces</a><a href="#bits">Bits without maths</a><a href="#turn">Your turn</a><a href="#cpu">The CPU runs</a><a href="#capture">Execute or bank</a><a href="#cards">Card list</a><a href="#rounds">Rounds and the end</a><a href="#example">A worked turn</a><a href="#strategy">Strategy</a><a href="#glossary">Glossary</a>
+    </nav>
+    <div class="pipe" aria-label="The whole game in one picture">
+      <div>
+        <div class="step">1. You load a card</div>
+        <div class="hand" id="pHand"></div>
+      </div>
+      <div>
+        <div class="step">2. It joins the back of the program stack</div>
+        <div class="row" id="pStack"></div>
+      </div>
+      <div>
+        <div class="step">3. The CPU runs the front card</div>
+        <div class="cpu"><b>CPU</b><span>Most locks on it captures its data</span></div>
+      </div>
+      <div class="fork">
+        <div class="step">4. The capturer chooses</div>
+        <div class="opt"><b>Execute:</b> flip your register's bits where the card's pips are lit. Match your secret program to score 4 or 8.</div>
+        <div class="opt"><b>Bank:</b> score 1 point per lit pip, right now.</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="quick"><div class="in split">
+  <div>
+    <h2>The 60-second version</h2>
+    <ol>
+      <li><b>Goal:</b> most victory points (VP) after 6 rounds.</li>
+      <li><b>On your turn, do one thing:</b> load a card from your hand, fetch 2 cards, or place up to 2 locks on cards in the stack.</li>
+      <li><b>The stack is a pipe.</b> Once it holds 6 cards, every newly loaded card pushes the front card into the CPU.</li>
+      <li><b>Whoever has the most locks on that front card captures it.</b> The person who loaded it wins ties.</li>
+      <li><b>With a captured card, execute or bank.</b> Execute flips bits in your register. Bank scores its pips as points.</li>
+      <li><b>Your secret program</b> says what your register must become. Hit it exactly for a big bonus, then you get a new program.</li>
+    </ol>
+  </div>
+  <div class="key">
+    <b>The one idea that makes it click</b>
+    Nothing in the stack belongs to anyone for good. A card you load is only yours if nobody piles more locks on it before it reaches the CPU. Every turn is a question of which card in the pipe you want, and whether you can be the one holding it when it falls out.
+  </div>
+</div></section>
+
+<section class="band" id="pieces"><div class="in">
+  <h2>The pieces on the table</h2>
+  <div class="split">
+    <div>
+      <h3>Your virus</h3>
+      <ul>
+        <li><b>Register:</b> four bit tiles worth 8, 4, 2 and 1. Each is lit (1) or dark (0). Everyone can see every register.</li>
+        <li><b>Program:</b> a secret card reading <span class="mono">INPUT → OUTPUT</span>, for example <span class="mono">6 → 7</span>. Your register starts at the input. Only you see the output.</li>
+        <li><b>Locks:</b> your coloured cubes. You start with 5 ready to use and 5 more you can earn with FORK cards (10 at most).</li>
+        <li><b>Hand:</b> 5 cards to start, 7 at most.</li>
+      </ul>
+      <h3>A card has two halves</h3>
+      <ul>
+        <li><b>Instruction</b> (top): what happens when you load it. Some do nothing; some add a VP, a lock or a card; some move cards around the stack.</li>
+        <li><b>Data</b> (bottom): four pips, lit or dark, plus the same value as one hex digit. This is the part people fight over.</li>
+      </ul>
+    </div>
+    <div class="board">
+      <div class="step">Virus C's panel in the browser</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <div><div class="weights"><span>8</span><span>4</span><span>2</span><span>1</span></div><div class="bits" id="pReg"></div></div>
+        <div class="mono" style="font-size:22px;font-weight:700">6</div>
+        <div style="font-size:14px">program <b class="mono">6 → 7</b><br><span style="color:#a9c4b8">1 bit to flip, worth +4</span></div>
+      </div>
+      <p class="cap">The outlined tile is the bit you still need to change. Other players see the tiles but not your program.</p>
+      <div class="step" style="margin-top:14px">A card in your hand</div>
+      <div class="row" id="pAnatomy"></div>
+      <p class="cap">LOCK: its instruction lets you place extra locks. Its data is <span class="mono">1</span> (only the 1-pip lit), so banking it scores 1 point.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="bits"><div class="in split wide">
+  <div>
+    <h2>Bits without maths</h2>
+    <p>You never need to add anything up. Executing a card means one thing: <b>wherever the card has a lit pip, flip that tile in your register.</b> Lit becomes dark, dark becomes lit. Tiles under dark pips stay as they are.</p>
+    <p>The hex digit is just a name for a pattern of four tiles. Add up the weights of the lit tiles: 8+4 = 12, which hex writes as C. You can play the whole game reading only the tiles and pips. The digits are there for anyone who wants to learn binary along the way.</p>
+    <div class="key"><b>How to read a card against your program</b>Look at your outlined tiles: those are the ones you need flipped. A lit pip over an outlined tile moves you one step closer. A lit pip over any other tile moves you one step further away. A card whose lit pips exactly match your outlined tiles finishes your program in one go.</div>
+  </div>
+  <div class="board">
+    <div class="step">Execute example: register 6, card 3</div>
+    <div class="calc">
+      <span class="lb">Register</span><span class="bits" id="exA"></span><span class="hx">6</span>
+      <span class="lb">Card's pips</span><span class="bits" id="exB"></span><span class="hx">3</span>
+      <span class="lb">Result</span><span class="bits" id="exC"></span><span class="hx">5</span>
+    </div>
+    <p class="cap">The card's 2 and 1 pips are lit, so the 2 and 1 tiles flip. The 8 and 4 tiles are untouched. If your program said 6 → 5, that just completed it for 8 points (2 bits × 4).</p>
+    <div class="step" style="margin-top:14px">All 16 values</div>
+    <div class="hexgrid" id="hexgrid"></div>
+  </div>
+</div></section>
+
+<section class="band" id="turn"><div class="in">
+  <h2>Your turn: do exactly one thing</h2>
+  <div class="choices">
+    <div class="choice"><h3>Load a card</h3><p>Play a card from your hand. Its instruction happens. Then it goes to the back of the stack with one of your locks on it (if you have a lock ready). This is the only action that can make the CPU run.</p></div>
+    <div class="choice"><h3>Fetch</h3><p>Draw 2 cards, up to your hand limit of 7. Useful when your hand has no data you want and nothing worth loading.</p></div>
+    <div class="choice"><h3>Place locks</h3><p>Put 1 or 2 of your ready locks on any cards in the stack except the front one. You can put both on the same card. Locks are how you claim a card someone else loaded.</p></div>
+  </div>
+  <div class="split">
+    <div>
+      <h3>Locks are borrowed, not spent</h3>
+      <p>When a card is executed, every lock on it goes back to its owner's supply, whoever captured it. So locks are tied up, not lost. A lock on a card at the back of a 6-card stack is out of play for about 6 loads.</p>
+    </div>
+    <div>
+      <h3>The front card is frozen</h3>
+      <p>Nobody can add locks to the card next to execute, and KILL can't target it. If you want a card, you have to win the lock race while it is still second or further back.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="cpu"><div class="in split wide">
+  <div>
+    <h2>The end of every turn: the CPU</h2>
+    <ol>
+      <li><b>Instructions resolve.</b> If a NOP, JMP, XCHG or KILL was loaded this turn, it acts now.</li>
+      <li><b>The CPU checks the stack.</b> If it holds 6 cards, the front card executes and leaves the stack.</li>
+      <li><b>Someone captures it:</b>
+        <ul>
+          <li>Most locks on it wins.</li>
+          <li>If tied, the player who loaded it wins, as long as they are among the tied.</li>
+          <li>If two other players tie above the loader, nobody gets it: <b>the data is lost</b>.</li>
+          <li>A card with no locks at all goes to whoever loaded it.</li>
+        </ul>
+      </li>
+      <li><b>All its locks go home</b> to their owners, and the card goes to the discard pile.</li>
+    </ol>
+    <div class="key"><b>The pipe rule</b>Each turn adds at most one card, and an execution removes one. So once the stack is full (6), it drops to 5 after each execution and refills only when someone loads. In practice: <b>loading a card pushes the front card into the CPU; fetching or placing locks does not.</b> The browser shows this as ARMED (5 cards: the next load fires) and IDLE (fewer).</div>
+  </div>
+  <div class="board">
+    <div class="step">Stack ARMED at 5 cards. Who captures each?</div>
+    <div class="row" id="pClaims"></div>
+    <p class="cap">ADD (front): A loaded it, B has 2 locks to A's 1, so <b>B hijacks</b> it. FORK: C loaded it and is tied with D, so <b>C keeps it</b>. FETCH: A and B both have 2 to D's 1, so it would be <b>lost</b>. LOCK: no rival locks, so <b>D captures</b>.</p>
+    <p class="cap">The badge on each card in the browser always shows who would capture it right now.</p>
+  </div>
+</div></section>
+
+<section class="band" id="capture"><div class="in split">
+  <div>
+    <h2>You captured a card: execute or bank</h2>
+    <p>The game pauses and the capturer decides straight away.</p>
+    <ul>
+      <li><b>Execute:</b> flip your register wherever the card's pips are lit. No points unless this makes your register match your program's output.</li>
+      <li><b>Bank:</b> score 1 VP per lit pip (1, 2 or 3) and leave your register alone.</li>
+    </ul>
+    <h3>Completing a program</h3>
+    <p>The moment your register equals your program's output, you reveal the program and score <b>4 VP per bit it asked you to flip</b>: 4 for a 1-bit program, 8 for a 2-bit program. Then you draw a new program and your register resets to that program's input. Every program needs 1 or 2 bits flipped.</p>
+  </div>
+  <div>
+    <h3>Where points come from</h3>
+    <table>
+      <thead><tr><th>Source</th><th>Points</th><th>How often</th></tr></thead>
+      <tbody>
+        <tr><td>Complete a 2-bit program</td><td>8</td><td>The big prize</td></tr>
+        <tr><td>Complete a 1-bit program</td><td>4</td><td>Common</td></tr>
+        <tr><td>Bank a card</td><td>1 to 3</td><td>Every capture you don't execute</td></tr>
+        <tr><td>Load an ADD</td><td>1</td><td>8 ADDs in the deck</td></tr>
+      </tbody>
+    </table>
+    <p class="note" id="scoreNote" style="margin-top:10px"></p>
+  </div>
+</div></section>
+
+<section class="band" id="cards"><div class="in">
+  <h2>Every card in the deck</h2>
+  <p>44 cards. The instruction happens when you load the card. NOP, JMP, XCHG and KILL name their targets when loaded and act at the end of that same turn, before the CPU runs.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Card</th><th>Copies</th><th>When you load it</th><th>Data on the copies</th></tr></thead>
+    <tbody id="cardRows"></tbody>
+  </table></div>
+  <p class="note" style="margin-top:10px">Across the deck there are 8 single-pip cards for each tile (8, 4, 2 and 1), 8 two-pip cards and 4 three-pip DATA cards. So if your program needs one specific tile flipped, 8 of the 44 cards do it exactly.</p>
+</div></section>
+
+<section class="band" id="rounds"><div class="in split">
+  <div>
+    <h2>Rounds, turn order and the end</h2>
+    <ul>
+      <li><b>6 rounds,</b> 2 turns each per round: everyone goes once in order, then everyone goes again. That is 12 turns each.</li>
+      <li><b>The scheduler sets the order</b> at the start of each round: highest score first, lowest score last. The player who is behind always gets the last word in each pass.</li>
+      <li><b>Final cascade:</b> after the last turn of round 6, every card still in the stack executes, front to back. Each goes to its lock holder, who executes or banks as normal.</li>
+      <li><b>Winner:</b> most VP. If tied, most programs completed. If still tied, most locks left in supply. If still tied, the win is shared (about 1–3% of games).</li>
+    </ul>
+  </div>
+  <div class="key" style="margin-top:0"><b>Why the leader goes first</b>In a game about reacting to the stack, acting last is an advantage: you see every lock before you commit yours. Giving that to the player who is behind keeps games close. In 1,000 simulated games per player count, no seat had a meaningful edge.</div>
+</div></section>
+
+<section class="band" id="example"><div class="in">
+  <h2>A worked turn</h2>
+  <p>You are Virus C (yellow), with register 6 and the secret program 6 → 7. You need the 1-tile flipped, so any card with only the 1-pip lit completes your program for 4 points. The stack is ARMED with 5 cards. Card #2, FORK by B, has data 1, and you have been building locks on it.</p>
+  <div class="split">
+    <div class="board">
+      <div class="step">Before: you load JMP, targeting card #2</div>
+      <div class="row" id="wBefore"></div>
+      <p class="cap">You lead FORK 3 locks to 2, so its badge says C hijacks. But it is still second in line. Every turn you wait, B gets another chance to pile on locks or KILL yours.</p>
+    </div>
+    <div class="board">
+      <div class="step">End of turn: JMP moves FORK forward one place, then the CPU runs</div>
+      <div class="row" id="wAfter"></div>
+      <p class="cap">Loading JMP brought the stack to 6. JMP resolves first, so FORK is now at the front and executes immediately. You capture it, execute it (6 becomes 7), complete your program for +4 and draw a new one.</p>
+    </div>
+  </div>
+  <div class="key"><b>Why this works, and the catch</b>JMP did two jobs: loading it made the CPU run, and moving FORK forward made the CPU run the card you wanted instead of ADD. Nobody had a turn in between to answer. The catch: it only works because you already led. Had B and C been tied 2–2, B (the loader) would win the tie and you would have handed B the card early. The usual rhythm is lock first, fire later.</div>
+</div></section>
+
+<section class="band" id="strategy"><div class="in">
+  <h2>Strategy guide</h2>
+  <p>These tips come from two places: the rules themselves, and 600 games between the strongest bots (300 with 3 players, 300 with 4), comparing what winners did with everyone else. The bots are good but not experts, so treat the numbers as a first map, not the last word.</p>
+  <div id="tips"></div>
+</div></section>
+
+<section class="band" id="glossary"><div class="in">
+  <h2>Glossary and the browser's words</h2>
+  <dl class="dl">
+    <dt>Lock</dt><dd>Your cube. Called "cube" in the classic mode and in some log lines.</dd>
+    <dt>Load</dt><dd>Play a card from your hand into the back of the stack. The log says "load".</dd>
+    <dt>Capture</dt><dd>Get the data of an executed card because you hold the most locks on it.</dd>
+    <dt>Hijack</dt><dd>Capture a card someone else loaded.</dd>
+    <dt>Data lost</dt><dd>Two or more players other than the loader tie for most locks: nobody captures. The log may say "tied, fizzles".</dd>
+    <dt>Frozen</dt><dd>The front card. No new locks, no KILL.</dd>
+    <dt>ARMED / IDLE / RUNNING</dt><dd>The CPU's status. ARMED: the stack has 5 cards, so the next load executes the front one. IDLE: fewer than 5.</dd>
+    <dt>Register</dt><dd>Your four public bit tiles. Shown as tiles plus a hex digit.</dd>
+    <dt>Program</dt><dd>Your secret input → output card. Revealed when completed.</dd>
+    <dt>Scheduler</dt><dd>The turn order rule: leader first, trailing player last.</dd>
+    <dt>Final cascade</dt><dd>Everything left in the stack executes after the last turn.</dd>
+    <dt>Classic mode</dt><dd>The older Contested Echoes rules, kept in the setup dialog for comparison. This guide is about Race Condition only.</dd>
+  </dl>
+</div></section>
+
+<footer class="band"><div class="in foot">
+  <p>Prototype v1. Card names and art are placeholders. Every number in this guide comes from the current default rules (pipeline depth 6, front card frozen, programs of 1–2 bits at 4 VP per bit) and may change as the design does.</p>
+</div></footer>
+
+<script>
+{
+const COL = { A: "var(--A)", B: "var(--B)", C: "var(--C)", D: "var(--D)" };
+const pips = (d) => `<span class="pips">${[8, 4, 2, 1].map((b) => `<i class="pip${d & b ? " on" : ""}"></i>`).join("")}<span class="hx">${d.toString(16).toUpperCase()}</span></span>`;
+const bits = (v, need = 0) => [8, 4, 2, 1].map((b) => `<span class="bit${v & b ? " on" : ""}${need & b ? " x" : ""}">${v & b ? 1 : 0}</span>`).join("");
+const locks = (o) => Object.entries(o).filter(([, n]) => n).map(([s, n]) => `<span class="stk" style="--pc:${COL[s]}">${'<i class="cube"></i>'.repeat(n)}</span>`).join("");
+function claim(owner, lk) {
+  const best = Math.max(0, ...Object.values(lk));
+  if (!best) return [owner, false];
+  const lead = Object.keys(lk).filter((s) => lk[s] === best);
+  if (lead.length === 1) return [lead[0], lead[0] !== owner];
+  if (lead.includes(owner)) return [owner, false];
+  return [null, false];
+}
+function card(c) {
+  const [who, h] = claim(c.by, c.lk || {});
+  const badge = c.badge === false ? "" : who ? `<span class="w${h ? " h" : ""}" style="--cl:${COL[who]}">${who} ${h ? "hijacks" : "captures"}</span>` : `<span class="w" style="--cl:#999">data lost</span>`;
+  return `<div class="c${c.front ? " front" : ""}${c.ghost ? " ghost" : ""}" style="--own:${COL[c.by]}">${c.tag ? `<span class="tag">${c.tag}</span>` : ""}
+    <div class="t"><span><span class="n">${c.n}</span> <span class="by">by ${c.by}</span></span>${pips(c.d)}</div>
+    <div class="l">${locks(c.lk || {}) || '<span class="by">no locks</span>'}</div>${badge}</div>`;
+}
+const slot = (c, i) => `<div class="slot"><span class="pos${i === 0 ? " nx" : ""}">${i === 0 ? "Next" : "#" + (i + 1)}</span>${card({ ...c, front: i === 0 })}</div>`;
+const handCard = (n, d, txt) => `<div class="c hc" style="--own:#c98a4b"><div class="t"><span class="n">${n}</span></div><div class="by">${txt}</div>${pips(d)}</div>`;
+const $ = (id) => document.getElementById(id);
+
+$("pHand").innerHTML = handCard("JMP", 4, "moves a card forward") + handCard("ADD", 2, "+1 VP");
+$("pStack").innerHTML = [
+  { n: "FORK", by: "B", d: 1, lk: { B: 1, C: 2 } }, { n: "ADD", by: "A", d: 8, lk: { A: 1 } }, { n: "XCHG", by: "D", d: 6, lk: { D: 1, A: 1 } },
+].map(slot).join("");
+$("pReg").innerHTML = bits(6, 1);
+$("pAnatomy").innerHTML = `<div class="c hc" style="--own:#c98a4b;width:150px;min-height:110px"><div class="t"><span class="n" style="font-size:16px">LOCK</span></div><div class="by">Instruction: place up to 2 locks on any cards</div><div style="background:#e6f7f7;border-radius:6px;padding:4px 6px;display:flex;justify-content:space-between;align-items:center"><span class="by" style="font-weight:700">DATA</span>${pips(1)}</div></div>`;
+$("exA").innerHTML = bits(6);
+$("exB").innerHTML = [8, 4, 2, 1].map((b) => `<span class="bit${3 & b ? " on x" : ""}" style="${3 & b ? "" : "opacity:.5"}">${3 & b ? 1 : 0}</span>`).join("");
+$("exC").innerHTML = bits(5);
+$("hexgrid").innerHTML = Array.from({ length: 16 }, (_, v) => `<div><b>${v.toString(16).toUpperCase()}</b>${v.toString(2).padStart(4, "0")}</div>`).join("");
+$("pClaims").innerHTML = [
+  { n: "ADD", by: "A", d: 4, lk: { A: 1, B: 2 } }, { n: "FORK", by: "C", d: 2, lk: { C: 1, D: 1 } },
+  { n: "FETCH", by: "D", d: 5, lk: { D: 1, A: 2, B: 2 } }, { n: "LOCK", by: "D", d: 8, lk: { D: 1 } },
+  { n: "KILL", by: "B", d: 1, lk: { B: 1 } },
+].map(slot).join("");
+$("wBefore").innerHTML = [
+  { n: "ADD", by: "A", d: 8, lk: { A: 1 } }, { n: "FORK", by: "B", d: 1, lk: { B: 2, C: 3 }, tag: "target" },
+  { n: "NOP", by: "D", d: 4, lk: { D: 1 } }, { n: "FETCH", by: "A", d: 10, lk: { A: 1, D: 1 } }, { n: "LOCK", by: "D", d: 2, lk: { D: 2 } },
+].map(slot).join("") + `<div class="slot"><span class="pos">loading</span>${card({ n: "JMP", by: "C", d: 4, lk: { C: 1 }, badge: false, ghost: true })}</div>`;
+$("wAfter").innerHTML = `<div class="slot"><span class="pos nx">Executes now</span>${card({ n: "FORK", by: "B", d: 1, lk: { B: 2, C: 3 }, front: true })}</div>` + [
+  { n: "ADD", by: "A", d: 8, lk: { A: 1 } }, { n: "NOP", by: "D", d: 4, lk: { D: 1 } }, { n: "FETCH", by: "A", d: 10, lk: { A: 1, D: 1 } },
+  { n: "LOCK", by: "D", d: 2, lk: { D: 2 } }, { n: "JMP", by: "C", d: 4, lk: { C: 1 } },
+].map((c, i) => `<div class="slot"><span class="pos">${i ? "#" + (i + 1) : "Then next"}</span>${card(c)}</div>`).join("");
+
+const CARDS = [
+  ["ADD", 8, "+1 VP for you", [1, 2, 4, 8, 1, 2, 4, 8]],
+  ["FORK", 6, "+1 lock: move one from your 'to earn' pile to ready (permanent)", [1, 2, 4, 8, 3, 12]],
+  ["FETCH", 6, "Draw 1 card", [8, 4, 2, 1, 5, 10]],
+  ["LOCK", 5, "Place up to 2 extra locks on any cards, including this one (plus its usual lock)", [1, 2, 4, 8, 6]],
+  ["NOP", 4, "End of turn: one target card moves 1 place away from the CPU", [1, 2, 4, 8]],
+  ["JMP", 4, "End of turn: one target card moves 1 place toward the CPU", [8, 4, 2, 1]],
+  ["XCHG", 3, "End of turn: two target cards swap places", [9, 6, 3]],
+  ["KILL", 4, "End of turn: remove 2 rival locks from one target (not the front card); they go back to their owners", [1, 2, 4, 8]],
+  ["DATA", 4, "Nothing. Pure data: three lit pips, banks for 3", [7, 11, 13, 14]],
+];
+$("cardRows").innerHTML = CARDS.map(([n, k, t, d]) => `<tr><td class="mono"><b>${n}</b></td><td>${k}</td><td>${t}</td><td class="mono">${d.map((x) => x.toString(16).toUpperCase()).join(" ")}</td></tr>`).join("");
+
+/*__TIPS__*/
+}
+</script>
