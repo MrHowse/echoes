@@ -92,6 +92,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font-size:14px;color:var(--mute);font-weight:600}
 td.mono{white-space:nowrap}
+.tipgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px}
 .tip{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;margin:0 0 18px;max-width:72ch}
 .tip .no{font:800 22px Rubik,sans-serif;color:var(--copper);text-align:right}
 .tip h3{margin:0 0 4px}
@@ -105,7 +106,7 @@ td.mono{white-space:nowrap}
 .dl dt{font-weight:700}
 .dl dd{margin:0;color:var(--mute)}
 .foot{font-size:14px;color:var(--mute)}
-@media(max-width:900px){.pipe{grid-template-columns:minmax(0,1fr)}.pipe .arrow{transform:rotate(90deg);line-height:1}.split,.split.wide{grid-template-columns:minmax(0,1fr)}.choices{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.tipgrid{grid-template-columns:minmax(0,1fr)}.pipe{grid-template-columns:minmax(0,1fr)}.pipe .arrow{transform:rotate(90deg);line-height:1}.split,.split.wide{grid-template-columns:minmax(0,1fr)}.choices{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.hexgrid{grid-template-columns:repeat(4,minmax(0,1fr))}.c{width:118px}.dl{grid-template-columns:minmax(0,1fr)}.dl dd{margin-bottom:8px}table{font-size:13px}th,td{padding:6px 4px}}
 </style>
 
@@ -275,7 +276,7 @@ td.mono{white-space:nowrap}
         <tr><td>Load an ADD</td><td>1</td><td>8 ADDs in the deck</td></tr>
       </tbody>
     </table>
-    <p class="note" id="scoreNote" style="margin-top:10px"></p>
+    <p class="note" style="margin-top:10px">In bot games the winner scores about 20 VP and everyone else about 15. About three-quarters of a winner's points come from programs.</p>
   </div>
 </div></section>
 
@@ -323,8 +324,32 @@ td.mono{white-space:nowrap}
 <section class="band" id="strategy"><div class="in">
   <h2>Strategy guide</h2>
   <p>These tips come from two places: the rules themselves, and 600 games between the strongest bots (300 with 3 players, 300 with 4), comparing what winners did with everyone else. The bots are good but not experts, so treat the numbers as a first map, not the last word.</p>
-  <div id="tips"></div>
-</div></section>
+  <div class="split" style="margin:18px 0 10px">
+  <div class="board">
+    <div class="step">Chance of winning by programs completed, 4 players</div>
+    <div class="bars"><div class="bar"><span>0 programs</span><span><i class="" style="width:0.0%"></i></span><b>0%</b></div><div class="bar"><span>1 program</span><span><i class="" style="width:5.3%"></i></span><b>5%</b></div><div class="bar"><span>2 programs</span><span><i class="" style="width:27.5%"></i></span><b>28%</b></div><div class="bar"><span>3 programs</span><span><i class="hi" style="width:57.8%"></i></span><b>58%</b></div><div class="bar"><span>4 programs</span><span><i class="hi" style="width:83.3%"></i></span><b>83%</b></div></div>
+    <div class="step">3 players</div>
+    <div class="bars"><div class="bar"><span>0 programs</span><span><i class="" style="width:0.0%"></i></span><b>0%</b></div><div class="bar"><span>1 program</span><span><i class="" style="width:11.8%"></i></span><b>12%</b></div><div class="bar"><span>2 programs</span><span><i class="" style="width:41.1%"></i></span><b>41%</b></div><div class="bar"><span>3 programs</span><span><i class="hi" style="width:64.2%"></i></span><b>64%</b></div><div class="bar"><span>4 programs</span><span><i class="hi" style="width:73.3%"></i></span><b>73%</b></div></div>
+    <p class="cap">300 games at each player count, strongest bots in every seat. A fair share is 25% at 4 players and 33% at 3.</p>
+  </div>
+  <div>
+    <h3 style="margin-top:0">Winners against everyone else (4 players, per game)</h3>
+    <div class="scroll"><table>
+      <thead><tr><th>Average per player</th><th>Winners</th><th>Others</th></tr></thead>
+      <tbody>
+        <tr><td>Final score</td><td>20.7</td><td>14.8</td></tr>
+        <tr><td>VP from programs</td><td>15.9</td><td>9.2</td></tr>
+        <tr><td>VP from banking</td><td>3.7</td><td>4.5</td></tr>
+        <tr><td>Programs completed</td><td>2.5</td><td>1.5</td></tr>
+        <tr><td>Cards captured</td><td>6.1</td><td>5.3</td></tr>
+        <tr><td>Executed / banked</td><td>3.8 / 2.3</td><td>2.4 / 2.9</td></tr>
+        <tr><td>Hijacks made / suffered</td><td>2.2 / 1.8</td><td>2.0 / 2.2</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note" style="margin-top:8px">3-player games look the same. Turns were split roughly 6 loads, 5 lock placements and 1 fetch out of 12. These are correlations: winners complete more programs partly because they draw well, not only because they play well.</p>
+  </div>
+</div><h3 style="margin-top:28px;font-size:22px">Big picture</h3><div class="tipgrid"><div class="tip"><div class="no">1</div><div><h3>Programs win games</h3><p>About three-quarters of a winner's points come from completed programs (about 16 of 21 VP at 4 players). Banked pips are small change. A player who completes 3 programs usually wins; with 1 they rarely do.</p><p>Aim for 3 programs. Treat every other choice as a way to get there or to stop someone else getting there.</p></div></div><div class="tip"><div class="no">2</div><div><h3>Captures matter, but not as much as you think</h3><p>Winners capture only a little more than everyone else (about 6.1 cards a game against 5.3). The difference is what they do with them: they execute more and bank less.</p></div></div></div><h3 style="margin-top:28px;font-size:22px">Execute or bank</h3><div class="tipgrid"><div class="tip"><div class="no">3</div><div><h3>Execute when it moves you closer</h3><p>Winners executed about 3.8 cards a game and banked 2.3. Everyone else executed 2.4 and banked 2.9. Rules of thumb:</p><ul><li><b>Completes your program:</b> always execute.</li><li><b>Moves you one step closer:</b> execute, unless it is the very last turn.</li><li><b>One right pip, one wrong:</b> it changes your register but not your distance. Usually bank it.</li><li><b>Only wrong pips:</b> bank it. You would need another card just to undo it.</li></ul></div></div><div class="tip"><div class="no">4</div><div><h3>The last turns are different</h3><p>A half-finished program scores nothing. In the final round, and in the final cascade, bank anything that doesn't complete a program on the spot.</p></div></div><div class="tip"><div class="no">5</div><div><h3>Know your odds</h3><p>A 1-bit program is finished by any of 8 single-pip cards (worth 4). A 2-bit program (worth 8) usually needs two of the right singles; only 1 or 2 two-pip cards in the whole deck match it exactly. So 2-bit programs take patience. Execute the first right single as soon as you get it.</p></div></div></div><h3 style="margin-top:28px;font-size:22px">Timing the CPU</h3><div class="tipgrid"><div class="tip"><div class="no">6</div><div><h3>Loading fires the CPU</h3><p>Once the stack is full, the CPU only runs on turns where someone loads. If the front card is going to you, load anything and it fires. If it is going to a rival, you can stall by fetching or placing locks instead. With 3 or 4 players someone else will usually load soon, so stalling buys a turn at most.</p></div></div><div class="tip"><div class="no">7</div><div><h3>Count the loads</h3><p>A card at position #3 executes after 3 more loads. The front card is frozen, so the last chance to fight over a card is while it sits at #2. Most decisive lock fights happen at #2 and #3.</p></div></div><div class="tip"><div class="no">8</div><div><h3>Don't load the card you need</h3><p>A card from your hand goes to the back of the stack with just 1 of your locks, and it sits there for 5 loads while everyone can see its data. If it is the exact card your program needs, you have advertised it and handed rivals 5 turns to hijack it. Prefer to load cards you don't need, and fight for the ones you do. The exception is LOCK (see below).</p></div></div></div><h3 style="margin-top:28px;font-size:22px">Lock fights</h3><div class="tipgrid"><div class="tip"><div class="no">9</div><div><h3>Beat the loader outright</h3><p>The loader wins ties. To hijack you need strictly more locks than they have. Placing 2 locks on a card they loaded with 1 is the standard hijack.</p></div></div><div class="tip"><div class="no">10</div><div><h3>A tie can be a weapon</h3><p>If two players other than the loader tie for most locks, the data is lost. If a rival is about to capture something that finishes their program, matching their count with another player can wipe it out.</p></div></div><div class="tip"><div class="no">11</div><div><h3>Don't scatter single locks</h3><p>One lock rarely wins a contested card, and it stays tied up until that card executes. Put locks where you can win, on cards near the front, so they come home soon.</p></div></div><div class="tip"><div class="no">12</div><div><h3>Grow your supply early</h3><p>FORK gives you a permanent extra lock, worth most in the first rounds. Winners loaded slightly more FORKs, but the gap is small, so treat that as a hint rather than a rule.</p></div></div></div><h3 style="margin-top:28px;font-size:22px">Instruction tricks</h3><div class="tipgrid"><div class="tip"><div class="no">13</div><div><h3>JMP and XCHG: fire it now</h3><p>If you lead a card at #2, JMP it. Loading JMP makes the CPU run, and JMP moves your card to the front first, so it executes before anyone can reply. XCHG does the same from any position: swap your card with the front card.</p></div></div><div class="tip"><div class="no">14</div><div><h3>NOP: dodge an execution</h3><p>NOP on the front card pushes it back one place, so the card behind it executes instead. Use it when the front card is about to go to a rival and #2 is yours, or simply to deny a rival for one more round of lock fighting.</p></div></div><div class="tip"><div class="no">15</div><div><h3>KILL at #2: strike and freeze</h3><p>With the stack ARMED, load KILL on the card at #2. KILL strips 2 rival locks, then the CPU runs, and that card becomes the frozen front card. Nobody can put locks back on it.</p></div></div><div class="tip"><div class="no">16</div><div><h3>LOCK: a protected load</h3><p>LOCK places its usual lock plus 2 more, and they can all go on the LOCK card itself: 3 locks at once. That makes it the one card you can load and expect to keep. It also fires the CPU, like any load.</p></div></div></div><h3 style="margin-top:28px;font-size:22px">Reading the table</h3><div class="tipgrid"><div class="tip"><div class="no">17</div><div><h3>Registers are public, programs are not</h3><p>You can always see where everyone is, never where they are going. But people give themselves away. A rival who keeps fighting for cards with the 4-pip lit probably needs the 4-tile flipped. Completed programs are announced, and the new register value tells you their next starting point.</p></div></div><div class="tip"><div class="no">18</div><div><h3>Protect as well as attack</h3><p>Winners were hijacked less often (about 1.8 times a game against 2.2) and hijacked slightly more. Defending your own loaded cards is worth about as much as stealing.</p></div></div><div class="tip"><div class="no">19</div><div><h3>Use the scheduler</h3><p>When you lead, you act first and everyone answers you. Prefer moves that finish inside your own turn (JMP, XCHG, KILL at #2) over starting a lock fight others can see. When you trail, you act last: you see every lock before you commit yours.</p></div></div></div><h3 style="margin-top:28px;font-size:22px">The end game</h3><div class="tipgrid"><div class="tip"><div class="no">20</div><div><h3>The cascade executes everything</h3><p>After the last turn, every card left in the stack executes, front to back, whether or not anyone loads. In the last round, locks on any card in the stack will pay out, not just those near the front. Spend your whole supply.</p></div></div><div class="tip"><div class="no">21</div><div><h3>Locks left over still count</h3><p>Locks in your supply at the end only break ties, after VP and programs. They are almost never worth holding back.</p></div></div></div><h3 style="margin-top:28px;font-size:22px">Common mistakes</h3><div class="tipgrid"><div class="tip"><div class="no">22</div><div><h3>Six to avoid</h3><ul><li>Loading the exact card you need with a single lock on it.</li><li>Trying to lock the front card. It is frozen.</li><li>Executing a card that moves you further from your program.</li><li>Loading while the front card is going to the leader. Your load fires it.</li><li>Tying with the loader and expecting to win. The loader wins ties.</li><li>Ending the game with locks in your supply.</li></ul></div></div>
+</div></div></section>
 
 <section class="band" id="glossary"><div class="in">
   <h2>Glossary and the browser's words</h2>
@@ -334,7 +359,7 @@ td.mono{white-space:nowrap}
     <dt>Capture</dt><dd>Get the data of an executed card because you hold the most locks on it.</dd>
     <dt>Hijack</dt><dd>Capture a card someone else loaded.</dd>
     <dt>Data lost</dt><dd>Two or more players other than the loader tie for most locks: nobody captures. The log may say "tied, fizzles".</dd>
-    <dt>Frozen</dt><dd>The front card. No new locks, no KILL.</dd>
+    <dt>Frozen</dt><dd>The front card. No new locks and no KILL, though NOP, JMP and XCHG can still move it.</dd>
     <dt>ARMED / IDLE / RUNNING</dt><dd>The CPU's status. ARMED: the stack has 5 cards, so the next load executes the front one. IDLE: fewer than 5.</dd>
     <dt>Register</dt><dd>Your four public bit tiles. Shown as tiles plus a hex digit.</dd>
     <dt>Program</dt><dd>Your secret input → output card. Revealed when completed.</dd>
@@ -410,6 +435,5 @@ const CARDS = [
 ];
 $("cardRows").innerHTML = CARDS.map(([n, k, t, d]) => `<tr><td class="mono"><b>${n}</b></td><td>${k}</td><td>${t}</td><td class="mono">${d.map((x) => x.toString(16).toUpperCase()).join(" ")}</td></tr>`).join("");
 
-/*__TIPS__*/
 }
 </script>
