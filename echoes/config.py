@@ -66,6 +66,9 @@ class GameConfig:
     bonus_lock: str = "off"           # "any": a load or fetch also places 1 lock; "fetch": only a fetch does
     fetch_swap: bool = False          # a fetch may also swap your program for a new one
     programs_held: int = 1            # programs in hand; complete any; with 2+ the register is not reset
+    hijack_consolation: int = 0       # VP a card's owner scores when someone else captures it
+    secret_locks: int = 0             # >0: no place-locks turn; each round starts with every player
+                                      #   placing up to this many locks in secret (revealed together)
     sheet_deck: str = "all"           # "all": every (input, output) pair at those distances;
                                       # "printed": the 40 program cards (cards.PROGRAM_DECK) at those distances
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
@@ -95,6 +98,8 @@ class GameConfig:
             raise ValueError(f"unknown bonus_lock {self.bonus_lock!r}")
         if not 1 <= self.programs_held <= 3:
             raise ValueError("programs_held must be 1 to 3")
+        if self.hijack_consolation < 0 or not 0 <= self.secret_locks <= 4:
+            raise ValueError("hijack_consolation must be >= 0 and secret_locks 0 to 4")
         unknown = [m for m in self.modules if m not in KNOWN_MODULES]
         if unknown:
             raise ValueError(f"unknown module(s): {', '.join(map(str, unknown))}")

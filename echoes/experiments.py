@@ -25,6 +25,14 @@ from .config import race_condition
 from .engine import step, winners
 from .state import new_game
 
+def _stronger_deck():
+    """Variant C: the same instructions, each worth more (not new kinds of effect)."""
+    from dataclasses import replace
+    from .cards import RACE_DECK, Effect
+    boost = {"ADD": Effect(vp=2), "FORK": Effect(cubes=2), "FETCH": Effect(draw=2)}
+    return tuple(replace(ct, now=boost[ct.name]) if ct.name in boost else ct for ct in RACE_DECK)
+
+
 VARIANTS: dict[str, dict] = {
     "base": {},
     "1 load/fetch + lock": dict(bonus_lock="any"),
@@ -32,6 +40,10 @@ VARIANTS: dict[str, dict] = {
     "3a fetch + swap program": dict(fetch_swap=True),
     "3b fetch + lock": dict(bonus_lock="fetch"),
     "4 eight rounds": dict(rounds=8),
+    "1+2": dict(bonus_lock="any", programs_held=2),
+    "A hijack +2 VP to owner": dict(hijack_consolation=2),
+    "B secret locks (3/round)": dict(secret_locks=3),
+    "C stronger instructions": dict(deck=_stronger_deck(), rally_cubes=3, sabotage_strength=3),
 }
 
 
@@ -138,16 +150,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--skill-games", type=int, default=100, help="Monte Carlo vs greedy games per variant and player count")
     ap.add_argument("--players", default="3,4")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--variants", default="", help="comma-separated variant names (default: all)")
     args = ap.parse_args(argv)
     counts = [int(x) for x in args.players.split(",")]
-    jobs = [(v, n, 10_000 + g, None) for v in VARIANTS for n in counts for g in range(args.games)]
-    jobs += [(v, n, 50_000 + g, g % n) for v in VARIANTS for n in counts for g in range(args.skill_games)]
+    names = [v.strip() for v in args.variants.split(",") if v.strip()] or list(VARIANTS)
+    jobs = [(v, n, 10_000 + g, None) for v in names for n in counts for g in range(args.games)]
+    jobs += [(v, n, 50_000 + g, g % n) for v in names for n in counts for g in range(args.skill_games)]
     with Pool(args.workers) as pool:
         done = pool.map(run_game, jobs, chunksize=4)
     for n in counts:
         res = {v: summarise([r for r in done if r["variant"] == v and r["n"] == n and r["mc_seat"] is None],
                             [r for r in done if r["variant"] == v and r["n"] == n and r["mc_seat"] is not None], n)
-               for v in VARIANTS}
+               for v in names}
         print(table(res, n, args.games, args.skill_games))
 
 

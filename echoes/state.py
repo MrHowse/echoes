@@ -99,6 +99,8 @@ class GameState:
     sheet_deck: list[Sheet] = field(default_factory=list)
     spares: list[list[Sheet]] = field(default_factory=list)  # experiment: extra programs held, per seat
     decisions: list[tuple[int, int]] = field(default_factory=list)  # (seat, card) awaiting execute/bank
+    bidding: list[int] = field(default_factory=list)         # experiment secret_locks: seats still to place
+    bids: list[tuple[int, int]] = field(default_factory=list)  # (seat, card) locks placed in secret this round
     ending: bool = False                                     # game ended, decisions still to resolve
     game_over: bool = False
     log: list[str] = field(default_factory=list)
@@ -114,6 +116,8 @@ class GameState:
         """Who must act now: a player deciding on captured data, else the turn player."""
         if self.decisions:
             return self.decisions[0][0]
+        if self.bidding:
+            return self.bidding[0]
         return self.turn_seat
 
     @property
@@ -149,6 +153,8 @@ class GameState:
             sheet_deck=list(self.sheet_deck),
             spares=[list(x) for x in self.spares],
             decisions=list(self.decisions),
+            bidding=list(self.bidding),
+            bids=list(self.bids),
             ending=self.ending,
             game_over=self.game_over,
             log=list(self.log) if keep_log else [],
@@ -197,6 +203,14 @@ class GameState:
                 s.spares[i] = [Sheet(sh.inp, rng.choice([v for v in range(1 << s.config.register_bits)
                                                          if v != s.registers[i]]), sh.bonus) for sh in held]
         rng.shuffle(s.sheet_deck)
+        # Experiment secret_locks: other players' locks placed this round are not yet revealed.
+        for i, card in s.bids:
+            if i != seat:
+                loc = s.find(card)
+                if loc is not None:
+                    s.slots[loc[0]][loc[1]].cubes[i] -= 1
+                    s.players[i].supply += 1
+        s.bids = [b for b in s.bids if b[0] == seat]
         s.rng = random.Random(rng.random())
         return s
 

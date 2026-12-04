@@ -58,6 +58,8 @@ class Action:
             return "draw" + more
         if self.kind == "commit":
             return "commit cubes on " + ", ".join(state.name(c) for c in self.targets)
+        if self.kind == "bid":
+            return "secret locks on " + (", ".join(state.name(c) for c in self.targets) or "nothing")
         if self.kind in ("execute", "bank"):
             assert self.card is not None
             return f"{self.kind} {state.name(self.card)}"
@@ -111,10 +113,10 @@ def legal_actions(state: GameState) -> list[Action]:
     seat = state.current
     me = state.players[seat]
     on_track = [tc.card for tc in state.track_cards()]
-    L = cfg.track_length
-    # Cards whose cubes may still change (the echo slot can be locked).
-    open_cards = [tc.card for s, slot in enumerate(state.slots) for i, tc in enumerate(slot)
-                  if not (cfg.lock_echo_slot and _is_locked_position(cfg, s, i))]
+    open_cards = _open_cards(state)
+    if state.bidding:                   # experiment secret_locks: round-start placement
+        return [Action("bid")] + [Action("bid", None, p)
+                                  for p in _placements(open_cards, min(cfg.secret_locks, me.supply))]
     actions: list[Action] = []
 
     seen_types: set[tuple[str, str]] = set()
@@ -131,7 +133,7 @@ def legal_actions(state: GameState) -> list[Action]:
     if len(me.hand) < cfg.hand_limit and (state.deck or state.discard):
         actions.append(Action("draw"))
 
-    if me.supply > 0 and open_cards:
+    if me.supply > 0 and open_cards and not cfg.secret_locks:
         for p in _placements(open_cards, min(cfg.commit_cubes, me.supply)):
             actions.append(Action("commit", None, p))
 
@@ -140,6 +142,13 @@ def legal_actions(state: GameState) -> list[Action]:
     if not actions or cfg.turn_structure == "hold":
         actions.append(Action("pass"))
     return actions
+
+
+def _open_cards(state: GameState) -> list[int]:
+    """Cards whose cubes may still change (the echo slot / front card can be frozen)."""
+    cfg = state.config
+    return [tc.card for s, slot in enumerate(state.slots) for i, tc in enumerate(slot)
+            if not (cfg.lock_echo_slot and _is_locked_position(cfg, s, i))]
 
 
 def _experiment_actions(state: GameState, seat: int, actions: list[Action], open_cards: list[int]) -> list[Action]:
@@ -227,6 +236,9 @@ def step(state: GameState, action: Action) -> None:
     if action.kind in ("execute", "bank"):
         _decide(state, action)
         return
+    if action.kind == "bid":
+        _bid(state, seat, action)
+        return
     assert not state.decisions, "a captured card must be executed or banked first"
 
     if action.kind == "play":
@@ -269,6 +281,18 @@ def step(state: GameState, action: Action) -> None:
     state.turn_in_round += 1
     if state.turn_in_round >= cfg.turns_per_round * state.num_players:
         _end_round(state)
+
+
+def _bid(state: GameState, seat: int, action: Action) -> None:
+    """Experiment secret_locks: one player's secret placement; all are revealed after the last."""
+    assert state.bidding and state.bidding[0] == seat and len(action.targets) <= state.config.secret_locks
+    for t in action.targets:
+        _place(state, seat, t)
+        state.bids.append((seat, t))
+    state.bidding.pop(0)
+    if not state.bidding:
+        state.bids = []
+        _log(state, "  secret locks revealed")
 
 
 def _advance_hold(state: GameState, seat: int, acted: bool) -> None:
@@ -448,6 +472,7 @@ def _echo_card(state: GameState, tc: TrackCard, active: int | None = None) -> No
             if ps:
                 ps[who]["hijacks"] += 1
                 ps[tc.owner]["hijacked"] += 1
+            state.players[tc.owner].vp += state.config.hijack_consolation
         state.stats.by_type[ct.name][1] += ct.echo.vp
         _log(state, f"  ECHO {state.name(tc.card)} -> {chr(65 + who)}"
                     f"{' (stolen from ' + chr(65 + tc.owner) + ')' if who != tc.owner else ''}: {ct.echo.describe()}")
@@ -542,6 +567,8 @@ def _start_round(state: GameState) -> None:
     state.order = rotation
     state.tokens = [cfg.turns_per_round] * n
     state.passed = [False] * n
+    if cfg.secret_locks and _open_cards(state):
+        state.bidding, state.bids = list(state.order), []
     _log(state, f"-- Round {state.round}: order " + " ".join(chr(65 + i) for i in state.order) + " --")
 
 
