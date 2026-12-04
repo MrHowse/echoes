@@ -45,12 +45,17 @@ class Action:
     kind: str                       # "play" | "draw" | "commit" | "pass" | "execute" | "bank"
     card: int | None = None         # card played (kind == "play")
     targets: tuple[int, ...] = ()   # card ids: manipulation targets, or cube placements
+    extra: tuple[int, ...] = ()     # experiment bonus_lock: a lock placed with a load or fetch
+    swap: bool = False              # experiment fetch_swap: this fetch also swaps your program
 
     def describe(self, state: GameState) -> str:
+        more = "".join(f" + lock on {state.name(c)}" for c in self.extra) + (" + new program" if self.swap else "")
         if self.kind == "play":
             assert self.card is not None
             t = ", ".join(state.name(c) for c in self.targets)
-            return f"play {state.name(self.card)}" + (f" -> {t}" if t else "")
+            return f"play {state.name(self.card)}" + (f" -> {t}" if t else "") + more
+        if self.kind == "draw":
+            return "draw" + more
         if self.kind == "commit":
             return "commit cubes on " + ", ".join(state.name(c) for c in self.targets)
         if self.kind in ("execute", "bank"):
@@ -130,9 +135,32 @@ def legal_actions(state: GameState) -> list[Action]:
         for p in _placements(open_cards, min(cfg.commit_cubes, me.supply)):
             actions.append(Action("commit", None, p))
 
+    if cfg.bonus_lock != "off" or cfg.fetch_swap:
+        actions = _experiment_actions(state, seat, actions, open_cards)
     if not actions or cfg.turn_structure == "hold":
         actions.append(Action("pass"))
     return actions
+
+
+def _experiment_actions(state: GameState, seat: int, actions: list[Action], open_cards: list[int]) -> list[Action]:
+    """Experiments: a load or fetch that also places a lock, and a fetch that swaps your program."""
+    cfg = state.config
+    me = state.players[seat]
+    out: list[Action] = []
+    for a in actions:
+        variants = [a]
+        if cfg.fetch_swap and a.kind == "draw" and state.sheets[seat] is not None and state.sheet_deck:
+            variants.append(Action("draw", swap=True))
+        out.extend(variants)
+        if cfg.bonus_lock == "any" and a.kind == "play" or cfg.bonus_lock != "off" and a.kind == "draw":
+            used = (1 if a.kind == "play" and cfg.auto_stake and me.supply > 0 else 0)
+            if a.kind == "play" and state.table[a.card].kind == "rally":
+                used += len(a.targets)
+            if me.supply - used >= 1:
+                pool = open_cards + ([a.card] if a.kind == "play" else [])
+                for v in variants:
+                    out.extend(Action(v.kind, v.card, v.targets, (c,), v.swap) for c in pool)
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -178,7 +206,10 @@ def _place(state: GameState, seat: int, card: int) -> None:
     p = state.players[seat]
     assert p.supply > 0
     p.supply -= 1
-    state.slots[s][i].cubes[seat] += 1
+    tc = state.slots[s][i]
+    tc.cubes[seat] += 1
+    if state.stats.per_seat:
+        state.stats.per_seat[seat]["guard_locks" if tc.owner == seat else "contest_locks"] += 1
 
 
 def step(state: GameState, action: Action) -> None:
@@ -221,6 +252,14 @@ def step(state: GameState, action: Action) -> None:
             _place(state, seat, t)
     elif action.kind != "pass":
         raise ValueError(f"unknown action {action.kind!r}")
+    if action.swap:
+        old = state.sheets[seat]
+        new = state.sheet_deck.pop()
+        state.sheets[seat] = new
+        state.registers[seat] = new.inp
+        _log(state, f"  {chr(65 + seat)} swaps program {old.inp:X} -> {old.out:X} for a new one: register -> {new.inp:X}")
+    for t in action.extra:
+        _place(state, seat, t)
 
     if cfg.cpu_cycle == "turn":
         _cpu_tick(state, seat)
@@ -442,19 +481,31 @@ def _decide(state: GameState, action: Action) -> None:
         before = state.registers[seat]
         state.registers[seat] ^= d
         _log(state, f"  {who} executes {d:X}: register {before:X} -> {state.registers[seat]:X}")
-        sh = state.sheets[seat]
-        if sh is not None and state.registers[seat] == sh.out:
+        held = held_programs(state, seat)
+        sh = next((h for h in held if state.registers[seat] == h.out), None)
+        if sh is not None:
             state.players[seat].vp += sh.bonus
             state.players[seat].programs += 1
             state.stats.sheets += 1
             _log(state, f"  {who} completes program {sh.inp:X} -> {sh.out:X}: +{sh.bonus} VP")
             new = state.sheet_deck.pop() if state.sheet_deck else None
-            state.sheets[seat] = new
-            if new is not None:
+            if sh is state.sheets[seat]:
+                state.sheets[seat] = new
+            else:
+                state.spares[seat].remove(sh)
+                if new is not None:
+                    state.spares[seat].append(new)
+            if new is not None and len(held) == 1:
                 state.registers[seat] = new.inp
                 _log(state, f"  {who} loads a new program: register -> {new.inp:X}")
     if state.ending and not state.decisions:
         _finalize(state)
+
+
+def held_programs(state: GameState, seat: int) -> list:
+    """The programs a seat is working on: one in the base game (experiment: programs_held)."""
+    first = [state.sheets[seat]] if state.sheets[seat] is not None else []
+    return first + (state.spares[seat] if state.spares else [])
 
 
 def _shift(state: GameState) -> None:

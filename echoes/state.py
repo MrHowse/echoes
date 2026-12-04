@@ -70,9 +70,10 @@ class Stats:
 
 # captures: data cards won; hijacks: won from a card someone else loaded; hijacked: own loaded
 # cards won by someone else; lost: own cards whose data was lost to a tie; executes/banks: decisions;
-# banked_vp: VP from banking; loads/fetches/placements: turn actions.
+# banked_vp: VP from banking; loads/fetches/placements: turn actions; guard_locks / contest_locks:
+# locks placed (not the automatic one on loading) on your own loaded cards / on other players' cards.
 SEAT_STATS = ("captures", "hijacks", "hijacked", "lost", "executes", "banks", "banked_vp",
-              "loads", "fetches", "placements")
+              "loads", "fetches", "placements", "guard_locks", "contest_locks")
 
 
 @dataclass
@@ -96,6 +97,7 @@ class GameState:
     registers: list[int] = field(default_factory=list)       # public, per seat
     sheets: list[Sheet | None] = field(default_factory=list) # secret, per seat
     sheet_deck: list[Sheet] = field(default_factory=list)
+    spares: list[list[Sheet]] = field(default_factory=list)  # experiment: extra programs held, per seat
     decisions: list[tuple[int, int]] = field(default_factory=list)  # (seat, card) awaiting execute/bank
     ending: bool = False                                     # game ended, decisions still to resolve
     game_over: bool = False
@@ -145,6 +147,7 @@ class GameState:
             registers=list(self.registers),
             sheets=list(self.sheets),
             sheet_deck=list(self.sheet_deck),
+            spares=[list(x) for x in self.spares],
             decisions=list(self.decisions),
             ending=self.ending,
             game_over=self.game_over,
@@ -189,6 +192,10 @@ class GameState:
             if i != seat and sh is not None:
                 out = rng.choice([v for v in range(1 << s.config.register_bits) if v != s.registers[i]])
                 s.sheets[i] = Sheet(sh.inp, out, sh.bonus)
+        for i, held in enumerate(s.spares):
+            if i != seat:
+                s.spares[i] = [Sheet(sh.inp, rng.choice([v for v in range(1 << s.config.register_bits)
+                                                         if v != s.registers[i]]), sh.bonus) for sh in held]
         rng.shuffle(s.sheet_deck)
         s.rng = random.Random(rng.random())
         return s
@@ -222,6 +229,8 @@ def new_game(num_players: int, config: GameConfig | None = None, seed: int | Non
             sh = state.sheet_deck.pop()
             state.sheets.append(sh)
             state.registers.append(sh.inp)
+        state.spares = [[state.sheet_deck.pop() for _ in range(config.programs_held - 1) if state.sheet_deck]
+                        for _ in range(num_players)]
     state.order = list(range(num_players))
     state.tokens = [config.turns_per_round] * num_players
     state.passed = [False] * num_players

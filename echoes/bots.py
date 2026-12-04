@@ -7,7 +7,7 @@ import random
 from dataclasses import dataclass
 
 from .cards import bits
-from .engine import Action, claimant, legal_actions, resolve_manipulations, step
+from .engine import Action, claimant, held_programs, legal_actions, resolve_manipulations, step
 from .state import GameState
 
 
@@ -95,30 +95,29 @@ class GreedyBot(Bot):
         return value[seat] - others
 
     def sheet_progress(self, state: GameState, i: int, time_left: float) -> float:
-        """Partial credit for being close to completing the current sheet."""
-        sh = state.sheets[i]
-        if sh is None:
-            return 0.0
-        start = max(1, bits(sh.inp ^ sh.out))
-        dist = bits(state.registers[i] ^ sh.out)
-        closed = max(0.0, (start - dist) / start)
-        return self.w.sheet * sh.bonus * closed * min(1.0, 2 * time_left)
+        """Partial credit for being close to completing a program (the best one held)."""
+        best = 0.0
+        for sh in held_programs(state, i):
+            start = max(1, bits(sh.inp ^ sh.out))
+            dist = bits(state.registers[i] ^ sh.out)
+            closed = max(0.0, (start - dist) / start)
+            best = max(best, self.w.sheet * sh.bonus * closed * min(1.0, 2 * time_left))
+        return best
 
     def data_value(self, state: GameState, i: int, d: int) -> float:
         """What a captured data pattern is worth to seat i: its pips if banked,
-        or the sheet progress it buys if executed, whichever is more."""
+        or the program progress it buys if executed, whichever is more."""
         pips = bits(d)
-        sh = state.sheets[i]
-        if sh is None:
-            return pips
-        d0 = bits(state.registers[i] ^ sh.out)
-        d1 = bits(state.registers[i] ^ d ^ sh.out)
-        if d1 == 0:
-            return max(pips, sh.bonus)
-        if d1 < d0:
-            start = max(1, bits(sh.inp ^ sh.out))
-            return max(pips, self.w.sheet * sh.bonus * (d0 - d1) / start)
-        return pips
+        best = pips
+        for sh in held_programs(state, i):
+            d0 = bits(state.registers[i] ^ sh.out)
+            d1 = bits(state.registers[i] ^ d ^ sh.out)
+            if d1 == 0:
+                best = max(best, sh.bonus)
+            elif d1 < d0:
+                start = max(1, bits(sh.inp ^ sh.out))
+                best = max(best, self.w.sheet * sh.bonus * (d0 - d1) / start)
+        return best
 
 
 def random_action(state: GameState, rng: random.Random) -> Action:

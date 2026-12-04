@@ -62,6 +62,10 @@ class GameConfig:
     sheet_bonus_per_bit: int = 3      # sheet bonus = this x distance
     register_bits: int = 4            # bits in each virus's register (values 0 .. 2**bits - 1)
     modules: tuple[str, ...] = ()     # expansion modules switched on (see KNOWN_MODULES)
+    # --- Experiments, Python engine only (not in web/engine.js), Dec 2026 "more strategy" tests:
+    bonus_lock: str = "off"           # "any": a load or fetch also places 1 lock; "fetch": only a fetch does
+    fetch_swap: bool = False          # a fetch may also swap your program for a new one
+    programs_held: int = 1            # programs in hand; complete any; with 2+ the register is not reset
     sheet_deck: str = "all"           # "all": every (input, output) pair at those distances;
                                       # "printed": the 40 program cards (cards.PROGRAM_DECK) at those distances
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
@@ -87,6 +91,10 @@ class GameConfig:
             raise ValueError("register_bits must be 2 to 8")
         if self.sheet_deck == "printed" and self.register_bits != 4:
             raise ValueError('the printed program deck is for 4-bit registers; use sheet_deck="all"')
+        if self.bonus_lock not in ("off", "any", "fetch"):
+            raise ValueError(f"unknown bonus_lock {self.bonus_lock!r}")
+        if not 1 <= self.programs_held <= 3:
+            raise ValueError("programs_held must be 1 to 3")
         unknown = [m for m in self.modules if m not in KNOWN_MODULES]
         if unknown:
             raise ValueError(f"unknown module(s): {', '.join(map(str, unknown))}")
