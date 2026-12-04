@@ -8,6 +8,7 @@ const VARIANTS = [
   { cpu_cycle: "turn", pipeline_depth: 4 }, { cpu_cycle: "turn", pipeline_depth: 5, lock_echo_slot: true },
   { preset: "race" }, { preset: "race", sheet_distances: [1, 2], pipeline_depth: 3 },
   { preset: "race", final_cascade: false }, { preset: "race", turn_structure: "hold" },
+  { preset: "race", sheet_deck: "all" }, { preset: "race", sheet_distances: [2, 3] },
 ];
 const games = [];
 let g = 0;

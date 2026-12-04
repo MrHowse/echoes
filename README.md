@@ -45,7 +45,8 @@ Print at 100% (actual size). Light ink: white paper, coloured text and outlines.
 via Node and Playwright with `web/pnp_pdf.js`); `--html-only` skips the PDFs so you can
 print the HTML from a browser (margins: none, background graphics: on).
 
-The printed program deck is 40 cards, not the engine's 160; see `docs/RACE_CONDITION.md`.
+The digital game deals from the same 40 program cards as the printed deck (`PROGRAM_DECK` in
+`echoes/cards.py`, mirrored in `web/engine.js`); see `docs/RACE_CONDITION.md`.
 
 ## Workshop
 

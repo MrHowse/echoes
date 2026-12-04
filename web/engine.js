@@ -57,19 +57,31 @@ const Echoes = (() => {
     sabotage_strength: 2, auto_stake: true, echo_to_owner: false,
     tie_rule: "owner_then_fizzle", tie_break: "supply", final_cascade: true, lock_echo_slot: false,
     turn_order: "rotate", turn_pattern: "cycle", turn_structure: "fixed",
-    cpu_cycle: "round", pipeline_depth: 4, payload: false, sheet_distances: [2, 3], sheet_bonus_per_bit: 3,
+    cpu_cycle: "round", pipeline_depth: 4, payload: false, sheet_distances: [2, 3], sheet_bonus_per_bit: 3, sheet_deck: "all",
   };
   // Mirror echoes/config.py race_condition()
   const RACE_CONFIG = { deck: RACE_DECK, payload: true, cpu_cycle: "turn", pipeline_depth: 6,
                         lock_echo_slot: true, turn_order: "score",
-                        sheet_distances: [1, 2], sheet_bonus_per_bit: 4, tie_break: "programs" };
+                        sheet_distances: [1, 2], sheet_bonus_per_bit: 4, sheet_deck: "printed", tie_break: "programs" };
 
+  // Mirror echoes/cards.py PROGRAM_DECK: the 40 printed program cards (input, output).
+  const PROGRAM_DECK = [
+    [0, 8], [1, 5], [2, 10], [3, 7], [4, 6], [5, 1], [6, 4], [7, 3],
+    [8, 0], [9, 11], [10, 2], [11, 9], [12, 13], [13, 12], [14, 15], [15, 14],
+    [0, 12], [1, 2], [1, 7], [2, 4], [2, 11], [3, 5], [3, 15], [4, 1],
+    [5, 0], [5, 3], [6, 12], [7, 13], [7, 14], [8, 2], [9, 0], [9, 3],
+    [10, 6], [10, 9], [11, 8], [12, 9], [13, 1], [13, 4], [14, 13], [15, 10],
+  ];
   function makeSheets(cfg) {
+    const pairs = [];
+    if (cfg.sheet_deck === "printed") pairs.push(...PROGRAM_DECK);
+    else for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) pairs.push([a, b]);
     const out = [];
-    for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) {
+    for (const [a, b] of pairs) {
       const d = bits(a ^ b);
       if (cfg.sheet_distances.includes(d)) out.push({ inp: a, out: b, bonus: cfg.sheet_bonus_per_bit * d });
     }
+    if (!out.length) throw new Error(`no programs at distances ${cfg.sheet_distances} in the ${cfg.sheet_deck} deck`);
     return out;
   }
 
@@ -683,7 +695,7 @@ const Echoes = (() => {
   }
 
   return {
-    DEFAULT_CONFIG, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
+    DEFAULT_CONFIG, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, PROGRAM_DECK, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
     bits, hex, makeRng, newGame, current, turnSeat, clone, trackCards, find, claimant, legalActions, validate,
     step, winners, rankKey, compareRank, describeEffect, describeAction, cardName, seatChar, botMove, evaluate,
   };

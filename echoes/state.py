@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 
-from .cards import CardType, bits, build_card_table, build_data
+from .cards import PROGRAM_DECK, CardType, bits, build_card_table, build_data
 from .config import GameConfig
 
 
@@ -222,12 +222,15 @@ def new_game(num_players: int, config: GameConfig | None = None, seed: int | Non
 
 
 def make_sheets(config: GameConfig) -> list[Sheet]:
-    """One sheet per (input, output) pair at an allowed distance, sorted so the
-    list is deterministic before shuffling."""
-    out = []
-    for a in range(16):
-        for b in range(16):
-            d = bits(a ^ b)
-            if d in config.sheet_distances:
-                out.append(Sheet(a, b, config.sheet_bonus_per_bit * d))
+    """The program deck before shuffling, in a fixed order.
+    "printed": the 40 program cards of the physical game; "all": one sheet per
+    (input, output) pair. Either way only pairs at an allowed distance."""
+    if config.sheet_deck == "printed":
+        pairs = list(PROGRAM_DECK)
+    else:
+        pairs = [(a, b) for a in range(16) for b in range(16)]
+    out = [Sheet(a, b, config.sheet_bonus_per_bit * bits(a ^ b)) for a, b in pairs
+           if bits(a ^ b) in config.sheet_distances]
+    if not out:
+        raise ValueError(f"no programs at distances {config.sheet_distances} in the {config.sheet_deck} deck")
     return out

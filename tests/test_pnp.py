@@ -7,6 +7,8 @@ import pytest
 
 from echoes.cards import RACE_DECK
 from echoes.config import race_condition
+from echoes.state import make_sheets, new_game
+from echoes.webtheme import WEB
 from echoes.pnp import (CARD_H, CARD_W, CARD_TEXT, PAPER, PROGRAM_DECK, BONUS_PER_BIT, Item, bits,
                         boards_document, card_sheets, cards_document, instruction_cards, mirror_x,
                         rules_document, token_sheet)
@@ -84,3 +86,22 @@ def test_documents_build(paper):
     for ct in RACE_DECK:
         assert f">{ct.name}<" in rules
     assert not re.search(r"\{[a-z_]+\}", rules)                  # no unfilled template fields
+
+
+def test_digital_game_deals_the_printed_programs():
+    s = new_game(4, race_condition(), seed=3)
+    dealt = [(sh.inp, sh.out) for sh in s.sheets] + [(sh.inp, sh.out) for sh in s.sheet_deck]
+    assert sorted(dealt) == sorted(PROGRAM_DECK)
+    assert all(sh.bonus == BONUS_PER_BIT * bits(sh.inp ^ sh.out) for sh in s.sheet_deck)
+    assert len(make_sheets(race_condition(sheet_deck="all"))) == 160
+    assert len(make_sheets(race_condition(sheet_distances=(2, 3)))) == 24      # printed two-bit cards only
+    with pytest.raises(ValueError):
+        make_sheets(race_condition(sheet_distances=(3,)))
+    with pytest.raises(ValueError):
+        race_condition(sheet_deck="nope")
+
+
+def test_js_engine_carries_the_same_program_deck():
+    js = (WEB / "engine.js").read_text()
+    body = js.split("const PROGRAM_DECK = [", 1)[1].split("];", 1)[0]
+    assert [tuple(map(int, p)) for p in re.findall(r"\[(\d+), (\d+)\]", body)] == list(PROGRAM_DECK)

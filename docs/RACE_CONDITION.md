@@ -126,7 +126,7 @@ Physical pieces the engine does not need:
   seat clockwise each round (the engine's `start_seat`).
 - **Score markers** with a +40 back (track runs 0-39).
 
-Program deck: the engine deals from all 160 (input, output) pairs one or two bits apart.
+Program deck: until 4 Dec 2026 the engine dealt from all 160 (input, output) pairs one or two bits apart.
 The printed deck is 40 cards with the same 2:3 mix (16 one-bit at 4 VP, 24 two-bit at 8 VP):
 each one-bit program uses every input and output once and flips each tile 4 times; each
 pair of tiles is flipped 4 times by the two-bit ones; every value is an input 2-3 times and
@@ -146,8 +146,10 @@ share of games where the top two finish level on VP before the tie-breaker:
 | printed 40 | 4 | 13.6 | 1.36 | 11.8% | 29 / 24 / 22 / 26 |
 | printed 40 | 5 | 13.9 | 1.44 | 14.9% | 21 / 19 / 19 / 21 / 20 |
 
-Reading: no difference beyond noise. Open question: should the digital game deal from the
-same 40 so both editions match exactly?
+Reading: no difference beyond noise. **User decision (4 Dec 2026): the digital game deals
+from the same 40.** The preset sets `sheet_deck="printed"`; `sheet_deck="all"` keeps the 160
+for experiments, and the board's setup offers both. Online games saved before this change
+replay with the 160 they were dealt from.
 
 ## Deliberately left out of v1
 - Operand cards (a second card sets JMP's distance). Good idea, but a third use per

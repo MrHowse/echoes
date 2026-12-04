@@ -44,6 +44,8 @@ class GameConfig:
     payload: bool = False             # captured data: execute (flip register bits) or bank (score pips)
     sheet_distances: tuple[int, ...] = (2, 3)  # bits between a sheet's INPUT and OUTPUT
     sheet_bonus_per_bit: int = 3      # sheet bonus = this x distance
+    sheet_deck: str = "all"           # "all": every (input, output) pair at those distances;
+                                      # "printed": the 40 program cards (cards.PROGRAM_DECK) at those distances
     deck: tuple[CardType, ...] = field(default=DEFAULT_DECK)
 
     def __post_init__(self) -> None:
@@ -57,6 +59,8 @@ class GameConfig:
             raise ValueError(f"unknown turn_pattern {self.turn_pattern!r}")
         if self.turn_structure not in ("fixed", "hold"):
             raise ValueError(f"unknown turn_structure {self.turn_structure!r}")
+        if self.sheet_deck not in ("all", "printed"):
+            raise ValueError(f"unknown sheet_deck {self.sheet_deck!r}")
         if self.cpu_cycle not in ("round", "turn"):
             raise ValueError(f"unknown cpu_cycle {self.cpu_cycle!r}")
         if self.track_length < 1:
@@ -68,6 +72,7 @@ def race_condition(**overrides) -> GameConfig:
     order, registers and program sheets."""
     base = dict(deck=RACE_DECK, payload=True, cpu_cycle="turn", pipeline_depth=6,
                 lock_echo_slot=True, turn_order="score",
-                sheet_distances=(1, 2), sheet_bonus_per_bit=4, tie_break="programs")
+                sheet_distances=(1, 2), sheet_bonus_per_bit=4, sheet_deck="printed",
+                tie_break="programs")
     base.update(overrides)
     return GameConfig(**base)

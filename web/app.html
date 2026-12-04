@@ -223,7 +223,7 @@ code{color:var(--fn)}
     <div class="seatrow" id="seats"></div>
     <div class="form" id="raceOpts">
       <label>pipeline_depth <span class="c">// CPU runs once the stack holds this many</span><select id="pipeline_depth"><option>3</option><option>4</option><option>5</option><option selected>6</option><option>7</option></select></label>
-      <label>sheet_distances <span class="c">// how hard programs are</span><select id="sheet_distances"><option value="1,2">1-2 bits to flip</option><option value="2,3">2-3 bits to flip</option><option value="1,2,3">1-3 bits to flip</option></select></label>
+      <label>programs <span class="c">// which program deck, how hard</span><select id="sheet_distances"><option value="printed:1,2">printed deck: 40 cards, 1-2 bits</option><option value="all:1,2">every pair, 1-2 bits</option><option value="all:2,3">every pair, 2-3 bits</option><option value="all:1,2,3">every pair, 1-3 bits</option></select></label>
       <label>sheet_bonus_per_bit <span class="c">// VP per bit a program needs</span><select id="sheet_bonus_per_bit"><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
       <label class="ck"><input id="race_frozen" type="checkbox" checked>front_frozen <span class="c">// no new locks on the front card</span></label>
     </div>
@@ -881,7 +881,8 @@ function openSetup() {
   $("gameKind").value = setup.kind;
   const c = { ...X.DEFAULT_CONFIG, ...fullConfig() };
   for (const k of ["turn_order", "turn_pattern", "turn_structure", "tie_rule", "tie_break", "rounds", "track_length", "pipeline_depth", "sheet_bonus_per_bit"]) $(k).value = c[k];
-  $("sheet_distances").value = c.sheet_distances.join(",");
+  $("sheet_distances").value = `${c.sheet_deck || "all"}:${c.sheet_distances.join(",")}`;
+  if (!$("sheet_distances").value) $("sheet_distances").value = "printed:1,2";
   for (const k of ["final_cascade", "echo_to_owner", "lock_echo_slot"]) $(k).checked = c[k];
   $("race_frozen").checked = setup.kind === "race" ? c.lock_echo_slot : true;
   $("seed").value = 1 + Math.floor(Math.random() * 99999);
@@ -900,7 +901,9 @@ $("setupForm").addEventListener("submit", (ev) => {
     rounds: Math.max(2, Math.min(12, +$("rounds").value || 6)), final_cascade: $("final_cascade").checked };
   if (kind === "race") {
     config.pipeline_depth = +$("pipeline_depth").value;
-    config.sheet_distances = $("sheet_distances").value.split(",").map(Number);
+    const [deck, dist] = $("sheet_distances").value.split(":");
+    config.sheet_deck = deck;
+    config.sheet_distances = dist.split(",").map(Number);
     config.sheet_bonus_per_bit = +$("sheet_bonus_per_bit").value;
     config.lock_echo_slot = $("race_frozen").checked;
   } else {

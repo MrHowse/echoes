@@ -25,7 +25,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cards import RACE_DECK
+from .cards import PROGRAM_DECK, RACE_DECK
 from .webtheme import WEB, theme_css
 
 ROOT = WEB.parent
@@ -43,20 +43,6 @@ SHAPES = dict(A="circle", B="square", C="triangle", D="diamond", E="hexagon")
 # Game content
 # ---------------------------------------------------------------------------
 
-# 40 program cards. The engine deals from all 160 (input, output) pairs one or two bits
-# apart; a printed deck keeps the same 2:3 mix of one-bit and two-bit programs:
-# - 16 one-bit programs: every input once, every output once, each tile flipped 4 times.
-# - 24 two-bit programs: each of the 6 pairs of tiles flipped 4 times.
-# Over all 40, every value 0-F is an input 2 or 3 times and an output 2 or 3 times.
-# Simulated with greedy bots (600 games per player count) against the full 160: same
-# mean score and programs per player within noise. See docs/RACE_CONDITION.md.
-PROGRAM_DECK: tuple[tuple[int, int], ...] = (
-    (0, 8), (1, 5), (2, 10), (3, 7), (4, 6), (5, 1), (6, 4), (7, 3),
-    (8, 0), (9, 11), (10, 2), (11, 9), (12, 13), (13, 12), (14, 15), (15, 14),
-    (0, 12), (1, 2), (1, 7), (2, 4), (2, 11), (3, 5), (3, 15), (4, 1),
-    (5, 0), (5, 3), (6, 12), (7, 13), (7, 14), (8, 2), (9, 0), (9, 3),
-    (10, 6), (10, 9), (11, 8), (12, 9), (13, 1), (13, 4), (14, 13), (15, 10),
-)
 BONUS_PER_BIT = 4
 
 # What each instruction does when loaded: (call, comment, colour token).

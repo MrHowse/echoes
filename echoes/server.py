@@ -45,6 +45,7 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 SEAT_KINDS = ("human", "greedy", "mcfast", "mc", "random")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 MAX_BODY = 16_384
+SAVE_VERSION = 2   # 2: the race preset deals from the 40 printed program cards
 
 
 def make_config(preset: str, overrides: dict) -> GameConfig:
@@ -80,7 +81,7 @@ class Game:
 
     # ---- persistence ------------------------------------------------------
     def to_json(self) -> dict:
-        return dict(id=self.id, preset=self.preset, overrides=self.overrides, seed=self.seed,
+        return dict(version=SAVE_VERSION, id=self.id, preset=self.preset, overrides=self.overrides, seed=self.seed,
                     seats=self.seats, admin=self.admin, created=self.created, base=self.base,
                     turn=self.turn, history=[[a.kind, a.card, list(a.targets)] for a in self.history])
 
@@ -94,7 +95,10 @@ class Game:
 
     @classmethod
     def from_json(cls, d: dict, store: Path | None, bot_delay: float) -> Game:
-        g = cls(d["id"], d["preset"], d["overrides"], d["seed"], d["seats"], d["admin"],
+        overrides = dict(d["overrides"])
+        if d.get("version", 1) < 2 and d["preset"] == "race":
+            overrides.setdefault("sheet_deck", "all")   # saved before the printed program deck: replay as dealt
+        g = cls(d["id"], d["preset"], overrides, d["seed"], d["seats"], d["admin"],
                 d["created"], store, bot_delay, d.get("base", ""))
         for kind, card, targets in d["history"]:
             a = Action(kind, card, tuple(targets))

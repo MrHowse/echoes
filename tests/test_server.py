@@ -82,6 +82,23 @@ def test_saved_games_replay_identically(tmp_path):
     assert again.find(g.seats[0]["token"])[1] == 0
 
 
+def test_games_saved_before_the_printed_program_deck_still_replay(tmp_path):
+    """Version-1 saves were dealt from all 160 programs; they must replay as dealt."""
+    lobby = Lobby(tmp_path, bot_delay=0)
+    g = lobby.create("race", [("human", "Ann"), ("human", "Bo")], overrides={"sheet_deck": "all"}, seed=11)
+    for _ in range(30):
+        a = legal_actions(g.state)[-1]
+        assert g.move(g.state.current, a.kind, a.card, list(a.targets)) is None
+    path = tmp_path / f"{g.id}.json"
+    old = json.loads(path.read_text())
+    old.pop("version")
+    old["overrides"] = {}
+    path.write_text(json.dumps(old))
+    h = Lobby(tmp_path, bot_delay=0).games[g.id]
+    assert h.state.log == g.state.log and h.state.config.sheet_deck == "all"
+    assert two_humans(Lobby(None, bot_delay=0), bots=()).state.config.sheet_deck == "printed"
+
+
 def test_unknown_or_malformed_tokens():
     lobby = Lobby(None, bot_delay=0)
     assert lobby.find("nope") is None
