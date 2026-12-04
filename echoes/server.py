@@ -445,8 +445,10 @@ def admin_page(g: Game, base: str) -> bytes:
         + "</div>" for i, s in enumerate(g.seats))
     st = g.state
     status = "game over" if st.game_over else f"round {st.round}, waiting for seat {chr(65 + st.current)}"
+    note = (f'<span class="c">// {status}. Keep this page\'s address private: '
+            'it is the only place these links are listed.</span>')
     return page("Game links", f"""
-{top(f'game <span class="n">{g.id}</span>', f'<span class="c">// {status}. Keep this page\'s address private: it is the only place these links are listed.</span>')}
+{top(f'game <span class="n">{g.id}</span>', note)}
 <div class="panel"><p class="c" style="margin-top:0">// send each human player their own link, privately: anyone with a link plays that seat</p>{rows}</div>""")
 
 
