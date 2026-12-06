@@ -4,7 +4,7 @@
 
 - web/app.html + web/engine.js + theme -> web/dist/contested-echoes.html
 - refreshes the inlined theme inside each page in docs/guide/ (in place): the rules guide
-  and the co-designer onboarding page
+  and the welcome page for friends helping with the design
 """
 
 import sys

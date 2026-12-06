@@ -1,4 +1,4 @@
-<title>Race Condition Onboarding</title>
+<title>Race Condition Catch-up</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <!--theme--><style>
 /* Race Condition: shared editor themes + Monaspace (board, guide, server pages).
@@ -241,13 +241,13 @@ blockquote footer{font-size:12.5px;color:var(--muted);margin-top:6px}
 
 <header class="band top">
   <div class="in">
-    <div class="topbar"><span class="path">~/echoes/docs/guide/onboarding.html <span class="c">// updated 6 Dec 2026</span></span><span><label for="skin">theme:</label> <select id="skin" data-skin-picker></select></span></div>
+    <div class="topbar"><span class="path">~/echoes/docs/guide/welcome.html <span class="c">// updated 6 Dec 2026</span></span><span><label for="skin">theme:</label> <select id="skin" data-skin-picker></select></span></div>
     <div class="hero">
       <div>
-        <h1>Welcome to Race Condition, Dwayne</h1>
+        <h1>Thanks for lending a hand, Dwayne</h1>
         <p class="lede">Race Condition is a competitive card game for 2-5 players. Rival computer viruses load instructions into a shared program stack, fight with locks over the data each card carries, and use that data to rewrite their own register into a secret target value.</p>
-        <p class="lede">It's 4 days old, fully playable online and in print-and-play, and backed by over 20,000 simulated games (an approximate count). It has had very little human play. That's where we need you.</p>
-        <div class="ask"><b>What we'd like from you</b>Play it, then help with the core problem: the base game turns into guarding your own cards, and leaves too few interesting choices. Two optional rules aim at that, and we'd like your read on them, plus your eye on anything else that feels off to an experienced player.</div>
+        <p class="lede">It's 4 days old, fully playable online and in print-and-play, and backed by over 20,000 simulated games (an approximate count). It has had very little human play, and none yet from someone with your experience of games. That's where you could make the biggest difference.</p>
+        <div class="ask"><b>Where your experience could help most</b>Mostly, we'd love you to play it and tell us honestly what you think. The big problem we know about: the base game turns into guarding your own cards and leaves too few interesting choices. We've built two optional rules to tackle it and would value your read on them. You'll also spot things we're too close to see. This page is here so you can skip the catching up: dip into whatever's useful.</div>
       </div>
       <div class="code" aria-label="Project status at a glance">
         <div class="tab"><b>status.py</b><span class="m">// the project in one block</span></div>
@@ -266,7 +266,7 @@ blockquote footer{font-size:12.5px;color:var(--muted);margin-top:6px}
       </div>
     </div>
     <nav class="toc" aria-label="Contents">
-      <a href="#history">History</a><a href="#game">The game</a><a href="#decisions">Rules decisions</a><a href="#results">Playtest results</a><a href="#pain">Pain points</a><a href="#questions">Open questions</a><a href="#work">How we work</a><a href="#code">The code</a><a href="#start">Getting started</a>
+      <a href="#history">History</a><a href="#game">The game</a><a href="#decisions">Rules decisions</a><a href="#results">Playtest results</a><a href="#pain">Pain points</a><a href="#questions">Your take</a><a href="#work">How we work</a><a href="#code">The code</a><a href="#start">Ways to help</a>
     </nav>
 
     <div class="graph" id="history" role="figure" aria-label="Design history as a git log graph">
@@ -314,7 +314,7 @@ blockquote footer{font-size:12.5px;color:var(--muted);margin-top:6px}
 
 <section class="band" id="decisions"><div class="in">
   <h2>Rules decisions, and the evidence behind each</h2>
-  <p>Each rule below was chosen for a reason, usually a simulation. They can all be reopened if play shows they're wrong.</p>
+  <p>Each rule below was chosen for a reason, usually a simulation. None of them is sacred: if your experience says one is wrong, that's exactly what we want to hear.</p>
   <div class="scroll"><table class="stack">
     <thead><tr><th>decision</th><th>why</th><th>evidence</th></tr></thead>
     <tbody>
@@ -383,12 +383,13 @@ blockquote footer{font-size:12.5px;color:var(--muted);margin-top:6px}
 
 <section class="band" id="questions"><div class="in split">
   <div>
-    <h2>Open questions where your experience counts</h2>
+    <h2>Questions we'd love your take on</h2>
     <ol>
       <li><b>Should an optional rule become the base game?</b> Lock-and-load, secret-locks, both, or neither.</li>
       <li><b>Does hijacking feel exciting or deflating?</b> Bots average about 2 hijacks per player per game. A consolation for the loader made little difference in simulation.</li>
       <li><b>What would you cut?</b> We'd rather lose a rule than add one.</li>
-      <li><b>Which published games does this remind you of?</b> We haven't researched comparable games. We'd value your list, for both the design and the pitch.</li>
+      <li><b>What have we not thought to ask?</b> The questions you'd ask about a game like this are probably better than ours.</li>
+      <li><b>Which published games does this remind you of?</b> We haven't researched comparable games, and you'll know far more of them than we do. Your list would help both the design and an eventual pitch.</li>
       <li><b>Game length and player count:</b> does it hold up at 5? Does 2 work at all?</li>
       <li><b>Expansions:</b> 8 directions are logged (malware families, new instructions, hardware boards, events, solo and co-op, 6 players, new goals, a campaign). Which 2-3 matter most?</li>
     </ol>
@@ -414,16 +415,18 @@ blockquote footer{font-size:12.5px;color:var(--muted);margin-top:6px}
 
 <section class="band" id="work"><div class="in split">
   <div>
-    <h2>How we work</h2>
+    <h2>How we've been working</h2>
     <ul>
       <li><b>Design sessions</b> run as a design team: lead designer, systems, UX, physical producer, digital engineer and a critic who challenges every idea, ours included. Most of the code, simulations and docs were built in these sessions with Claude, an AI assistant.</li>
       <li><b>Mechanics first, theme second.</b> The game began as an abstract ("Contested Echoes") and became Race Condition when the theme fitted the rules.</li>
       <li><b>Measure, then decide.</b> Rule changes are tried as switches in the engine and compared over hundreds or thousands of bot games before anyone has to learn them.</li>
       <li><b>Optional rules are modules.</b> Each game records its edition (e.g. <code>1.1+secret-locks</code>), so playtest stats never mix rule sets.</li>
+      <li><b>Your ideas, in any form.</b> A chat over a game, a few notes, a sketch, or code if you feel like it. You don't need to touch the repository to help.</li>
     </ul>
   </div>
   <div>
-    <h3 style="margin-top:4px">Changing a rule: the checklist</h3>
+    <h3 style="margin-top:4px">If you want to try a rule change in code</h3>
+    <p>Entirely optional. A quick experiment only needs step 1 and a simulation; the rest is what we do before a change goes live.</p>
     <ol>
       <li>Change <code>echoes/engine.py</code> (or add a switch in <code>config.py</code>).</li>
       <li>Mirror it in <code>web/engine.js</code>; re-record the parity games.</li>
@@ -436,8 +439,8 @@ blockquote footer{font-size:12.5px;color:var(--muted);margin-top:6px}
 
 <section class="band" id="code"><div class="in split">
   <div>
-    <h2>The code: Python standard library, no build step</h2>
-    <p>About 9,000 lines across Python, JavaScript and HTML. Python 3.11+, pytest for tests, Node and Playwright only for the print PDFs.</p>
+    <h2>Under the hood: Python standard library, no build step</h2>
+    <p>For when the programmer in you gets curious. About 9,000 lines across Python, JavaScript and HTML. Python 3.11+, pytest for tests, Node and Playwright only for the print PDFs.</p>
     <dl class="dl">
       <dt>echoes/engine.py</dt><dd>The rules, the reference. Card kinds are a table (<code>CARD_RULES</code>).</dd>
       <dt>echoes/config.py</dt><dd><code>GameConfig</code>: every rule switch, the Race Condition preset, modules.</dd>
@@ -471,14 +474,15 @@ blockquote footer{font-size:12.5px;color:var(--muted);margin-top:6px}
 </div></section>
 
 <section class="band" id="start"><div class="in">
-  <h2>Getting started: your first week</h2>
+  <h2>Ways to help, whatever suits you</h2>
+  <p>There's no schedule and no obligation. Any of these, in any order, is a real help.</p>
   <ol class="steps">
-    <li><div><b>Get access.</b> Ask us for an invite link to an account on rc.zombuzz.com, and for GitHub access to <code>MrHowse/echoes</code>.</div></li>
-    <li><div><b>Read the rules</b> at <a href="https://rc.zombuzz.com/rules">rc.zombuzz.com/rules</a>. The strategy half is drawn from bot games, so argue with it.</div></li>
-    <li><div><b>Play the base game against bots</b> online, then with lock-and-load, then with secret-locks. Fill in the survey after each game.</div></li>
-    <li><div><b>Play with people</b> if you can: online with seat links, or print the kit (<code>print/</code>, A4 or US Letter).</div></li>
-    <li><div><b>Write down your first impressions</b> before you read our reasoning. Fresh eyes are the most valuable thing you bring.</div></li>
-    <li><div><b>Then read the evidence</b> in <code>docs/STRATEGY_EXPERIMENTS.md</code> and <code>docs/EXPANSIONS.md</code>, and try a rule idea of your own as a switch in <code>config.py</code>.</div></li>
+    <li><div><b>Get set up.</b> We'll send you an invite link for an account on rc.zombuzz.com, and GitHub access to <code>MrHowse/echoes</code> if you'd like to see the code.</div></li>
+    <li><div><b>Skim the rules</b> at <a href="https://rc.zombuzz.com/rules">rc.zombuzz.com/rules</a>. The strategy half is drawn from bot games, so argue with it.</div></li>
+    <li><div><b>Play before reading our reasoning.</b> Your first impressions, before you've seen why we made each choice, are the most valuable thing you can give us. Jot them down while they're fresh.</div></li>
+    <li><div><b>Try the optional rules</b>: lock-and-load, then secret-locks. The one-minute survey after each online game feeds the stats.</div></li>
+    <li><div><b>Bring it to your table</b> if you're keen: online with seat links, or print the kit (<code>print/</code>, A4 or US Letter).</div></li>
+    <li><div><b>Tell us what you think</b> however you like: over a game, in a message, or as a rule idea of your own. The evidence is in <code>docs/STRATEGY_EXPERIMENTS.md</code> and <code>docs/EXPANSIONS.md</code> if you want to dig in.</div></li>
   </ol>
   <p class="foot" style="margin-top:18px">Sources for this page: the repository's <code>README.md</code>, <code>DESIGN.md</code>, <code>docs/RACE_CONDITION.md</code>, <code>docs/STRATEGY_EXPERIMENTS.md</code>, <code>docs/EXPANSIONS.md</code> and the rules guide, as of 6 Dec 2026. Unless marked otherwise, figures come from bot simulations.</p>
 </div></section>
