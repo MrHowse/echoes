@@ -27,7 +27,10 @@ editor colour themes (GitHub, Solarized, VS Code, Xcode light) chosen per browse
 Monaspace fonts (Neon, Radon for comments; SIL OFL, `web/fonts/OFL.txt`) with code ligatures.
 Pages carry a `<!--theme--><!--/theme-->` marker that `python web/build.py` (and the server)
 fills with the theme and the fonts inlined, so each built page stays a single file. The build
-also refreshes the theme inside `docs/guide/race-condition-guide.html`.
+also refreshes the theme inside the pages in `docs/guide/`.
+
+New co-designers: start with `docs/guide/onboarding.html` (open it in a browser): the game,
+rules decisions and their evidence, playtest results, pain points and open questions, as of 6 Dec 2026.
 
 ## Print and play
 

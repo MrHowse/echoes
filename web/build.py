@@ -3,7 +3,8 @@
   python web/build.py
 
 - web/app.html + web/engine.js + theme -> web/dist/contested-echoes.html
-- refreshes the inlined theme inside docs/guide/race-condition-guide.html (in place)
+- refreshes the inlined theme inside each page in docs/guide/ (in place): the rules guide
+  and the co-designer onboarding page
 """
 
 import sys
@@ -20,7 +21,7 @@ out.parent.mkdir(exist_ok=True)
 out.write_text(inline_theme(html).replace("/*__ENGINE__*/", engine), encoding="utf-8")
 print(f"wrote {out} ({out.stat().st_size // 1024} KB)")
 
-guide = HERE.parent / "docs" / "guide" / "race-condition-guide.html"
-if guide.exists() and "<!--theme-->" in guide.read_text(encoding="utf-8"):
-    guide.write_text(inline_theme(guide.read_text(encoding="utf-8")), encoding="utf-8")
-    print(f"refreshed theme in {guide} ({guide.stat().st_size // 1024} KB)")
+for guide in sorted((HERE.parent / "docs" / "guide").glob("*.html")):
+    if "<!--theme-->" in guide.read_text(encoding="utf-8"):
+        guide.write_text(inline_theme(guide.read_text(encoding="utf-8")), encoding="utf-8")
+        print(f"refreshed theme in {guide} ({guide.stat().st_size // 1024} KB)")
