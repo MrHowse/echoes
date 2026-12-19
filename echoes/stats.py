@@ -23,7 +23,7 @@ def game_record(g, names: dict[int, str]) -> dict | None:
     if not s.game_over:
         return None
     win = set(winners(s))
-    keys = [rank_key(s.config.tie_break, p.vp, p.programs, p.supply) for p in s.players]
+    keys = [rank_key(s.config.tie_break, p.vp, p.programs, p.supply, p.program_rounds) for p in s.players]
     per = s.stats.per_seat or [dict.fromkeys(SEAT_STATS, 0) for _ in s.players]
     seats = []
     for i, (seat, p) in enumerate(zip(g.seats, s.players)):
@@ -49,7 +49,7 @@ def records(games, names: dict[int, str]) -> list[dict]:
 
 
 def rules_versions(recs: list[dict]) -> list[str]:
-    return sorted({r["rules"] for r in recs if r["preset"] == "race"})
+    return sorted({r["rules"] for r in recs if r["preset"] in ("race", "race2")})
 
 
 # ---- people -------------------------------------------------------------------------
@@ -103,11 +103,11 @@ def _mean(xs) -> float | None:
 
 def design(recs: list[dict], surveys: list[dict], rules: str | None = None) -> dict:
     """Everything the designer page shows, for Race Condition games (optionally one rules version)."""
-    rs = [r for r in recs if r["preset"] == "race" and (rules is None or r["rules"] == rules)]
+    rs = [r for r in recs if r["preset"] in ("race", "race2") and (rules is None or r["rules"] == rules)]
     sv = [s for s in surveys if rules is None or s.get("rules") == rules]
     out: dict = dict(games=len(rs), rules=rules, by_n=dict(sorted(Counter(r["n"] for r in rs).items())))
     if not rs:
-        out.update(seat_wins={}, kinds=[], cards=[], summary={}, actions=[], survey=survey_summary(sv))
+        out.update(seat_wins={}, kinds=[], cards=[], summary={}, actions=[], patches=[], survey=survey_summary(sv))
         return out
 
     # Seat position: share of wins (a shared win split between the winners).
@@ -138,23 +138,32 @@ def design(recs: list[dict], surveys: list[dict], rules: str | None = None) -> d
                     for k, v in sorted(kinds.items(), key=lambda kv: (kv[0] != "human", kv[0]))]
 
     # Cards: how often each type is loaded and how often its data is hijacked.
-    played, hij = Counter(), Counter()
+    played, hij, games_with_card = Counter(), Counter(), Counter()
     for r in rs:
         for name, c in r["cards"].items():
+            if r["preset"] == "race2" and name != "LOAD":
+                continue  # instructions have no data to capture, reported under patches
+            games_with_card[name] += 1
             played[name] += c["played"]
             hij[name] += c["hijacked"]
-    out["cards"] = [dict(card=k, per_game=round(played[k] / len(rs), 2),
+    out["cards"] = [dict(card=k, per_game=round(played[k] / games_with_card[k], 2),
                          hijack_pct=round(100 * hij[k] / played[k]) if played[k] else None) for k in played]
 
     # Turns: what humans and bots spend them on (the "is placing locks dull?" question).
-    acts = defaultdict(Counter)
+    acts, patches = defaultdict(Counter), defaultdict(Counter)
     for r in rs:
         for x in r["seats"]:
             who = "human" if x["kind"] == "human" else "bots"
+            if r["preset"] == "race2":
+                for k in ("xor", "xchg", "mov", "nop"):
+                    patches[who][k] += x[k]
+                continue
             for k in ("loads", "fetches", "placements"):
                 acts[who][k] += x[k]
     out["actions"] = [dict(who=who, **{k: round(100 * c[k] / max(1, sum(c.values()))) for k in ("loads", "fetches", "placements")})
                       for who, c in sorted(acts.items())]
+    out["patches"] = [dict(who=who, **{k: round(100 * c[k] / max(1, sum(c.values()))) for k in c})
+                      for who, c in sorted(patches.items())]
 
     margins, wvp, programs, shared = [], [], [], 0
     for r in rs:

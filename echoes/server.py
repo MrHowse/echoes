@@ -38,13 +38,12 @@ from urllib.parse import parse_qs, quote, urlsplit
 from . import pages, stats
 from .accounts import Accounts, clean_survey
 from .bots import BOTS, make_bot
-from .config import RULES_VERSION, GameConfig, edition, race_condition
+from .config import RULES_VERSION, STACK_VERSION, GameConfig, edition, race_condition, race_v2
 from .engine import Action, step, validate
 from .notify import Notifier, NotifySettings, clean_contact
 from .state import GameState, new_game
-from .webtheme import inline_theme
+from .webtheme import inline_board
 
-WEB = Path(__file__).resolve().parent.parent / "web"
 SEAT_KINDS = ("human", "greedy", "mcfast", "mc", "random")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 MAX_BODY = 16_384
@@ -65,6 +64,8 @@ def build_id() -> str:
 
 def rules_for(preset: str, save_version: int = SAVE_VERSION, modules: tuple[str, ...] = ()) -> str:
     """The edition a game is played under: rules version plus expansion modules ("1.1+events")."""
+    if preset == "race2":
+        return STACK_VERSION
     if preset != "race":
         return edition("classic", modules)
     return edition("1.0" if save_version < 2 else RULES_VERSION, modules)
@@ -72,6 +73,8 @@ def rules_for(preset: str, save_version: int = SAVE_VERSION, modules: tuple[str,
 
 def make_config(preset: str, overrides: dict) -> GameConfig:
     fixed = {k: tuple(v) if isinstance(v, list) else v for k, v in overrides.items()}
+    if preset == "race2":
+        return race_v2(**fixed)
     if preset == "race":
         return race_condition(**fixed)
     return replace(GameConfig(), **fixed)
@@ -109,7 +112,8 @@ class Game:
 
     # ---- persistence ------------------------------------------------------
     def to_json(self) -> dict:
-        return dict(version=SAVE_VERSION, id=self.id, preset=self.preset, overrides=self.overrides, seed=self.seed,
+        return dict(version=SAVE_VERSION, revision=self.version, id=self.id, preset=self.preset,
+                    overrides=self.overrides, seed=self.seed,
                     seats=self.seats, admin=self.admin, created=self.created, base=self.base,
                     rules=self.rules, build=self.build, creator=self.creator, finished=self.finished,
                     turn=self.turn, history=[[a.kind, a.card, list(a.targets)] + ([list(a.extra)] if a.extra else []) for a in self.history])
@@ -134,28 +138,32 @@ class Game:
             a = Action(kind, card, tuple(targets), tuple(extra[0]) if extra else ())
             step(g.state, a)
             g.history.append(a)
-        g.version = len(g.history)
+        g.version = d.get("revision", len(g.history))  # claiming a seat also advances the board
         g.finished = d.get("finished")
         g.turn = d.get("turn") or (None if g.state.game_over else
                                    dict(seat=g.state.current, since=time.time(), sent=False, reminded=False))
         return g
 
     # ---- moves ------------------------------------------------------------
-    def move(self, seat: int, kind: str, card, targets, extra=()) -> str | None:
+    def move(self, seat: int, kind: str, card, targets, extra=(), version=None) -> str | None:
         """Apply a human move. Returns an error message, or None on success."""
         with self.cond:
             s = self.state
             if s.game_over:
                 return "The game is over."
+            if version is not None and version != self.version:
+                return "The board changed. Check the latest move and try again."
             if s.current != seat:
                 return "It is not your turn."
             if self.seats[seat]["kind"] != "human":
                 return "That seat is played by a bot."
-            if kind not in ("play", "draw", "commit", "pass", "execute", "bank", "bid"):
+            kinds = (("load", "xor", "mov", "xchg", "nop", "execute", "discard") if self.preset == "race2"
+                     else ("play", "draw", "commit", "pass", "execute", "bank", "bid"))
+            if kind not in kinds:
                 return "Unknown move."
-            if card is not None and not isinstance(card, int):
+            if card is not None and type(card) is not int:
                 return "Bad card."
-            if not isinstance(targets, list) or len(targets) > 4 or not all(isinstance(t, int) for t in targets):
+            if not isinstance(targets, list) or len(targets) > 4 or not all(type(t) is int for t in targets):
                 return "Bad targets."
             if not isinstance(extra, (list, tuple)) or len(extra) > 1 or not all(isinstance(t, int) for t in extra):
                 return "Bad bonus lock."
@@ -218,7 +226,7 @@ class Game:
         return f"game {self.id} seat {chr(65 + seat)}"
 
     def _virus(self, seat: int) -> str:
-        return ("Virus " if self.preset == "race" else "Player ") + chr(65 + seat)
+        return ("Virus " if self.state.config.payload else "Player ") + chr(65 + seat)
 
     def _absent(self, seat: int, now: float, gap: float) -> bool:
         return self.watchers[seat] == 0 and now - self.last_seen[seat] >= gap
@@ -348,7 +356,7 @@ class Game:
 
             state = dict(
                 players=[dict(hand=list(p.hand) if i == seat else [-1] * len(p.hand), supply=p.supply + back[i],
-                              reserve=p.reserve, vp=p.vp, programs=p.programs)
+                              reserve=p.reserve, vp=p.vp, programs=p.programs, programRounds=list(p.program_rounds))
                          for i, p in enumerate(s.players)],
                 deck=[-1] * len(s.deck), discard=list(s.discard),
                 slots=[[dict(card=tc.card, owner=tc.owner, cubes=cubes(tc)) for tc in slot]
@@ -361,6 +369,7 @@ class Game:
                 stats=dict(echoes=s.stats.echoes, stolen=s.stats.stolen, fizzled=s.stats.fizzled,
                            sheets=s.stats.sheets, active=s.stats.active_captures, actions={}),
                 data=list(s.data), registers=list(s.registers),
+                memory=list(s.memory),
                 sheets=[sheet(i) for i in range(s.num_players)], sheetDeck=[],
                 decisions=[[d[0], d[1]] for d in s.decisions],
                 bidding=list(s.bidding), bids=[[i, c] for i, c in s.bids if i == seat],
@@ -422,7 +431,7 @@ class Lobby:
     def create(self, preset: str, seats: list[tuple], overrides: dict | None = None,
                seed: int | None = None, base: str = "", creator: int | None = None) -> Game:
         """`seats`: (kind, name) or (kind, name, account id) per seat."""
-        if preset not in ("race", "classic"):
+        if preset not in ("race", "race2", "classic"):
             raise ValueError("unknown game")
         if not 2 <= len(seats) <= 5:
             raise ValueError("choose 2 to 5 seats")
@@ -490,7 +499,7 @@ def my_games(lobby: Lobby, uid: int) -> list[dict]:
                 your_turn = g.seats[cur].get("user") == uid and g.seats[cur]["kind"] == "human"
                 status = "your turn" if your_turn else f"round {st.round}: waiting for {seat_name(g, cur)}"
                 rank = 0 if your_turn else 1
-        out.append(dict(id=g.id, players=players, status=status, your_turn=your_turn, seats=seats,
+        out.append(dict(id=g.id, players=players, rules=g.rules, status=status, your_turn=your_turn, seats=seats,
                         admin=g.admin if g.creator == uid else None, rank=rank, t=g.finished or g.created))
     out.sort(key=lambda x: (x["rank"], -x["t"]))
     running = [x for x in out if x["rank"] < 2]
@@ -614,6 +623,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.home()
         if parts == ["rules"]:
             return self.send(200, rules_html())
+        if parts == ["rules", "v2"]:
+            return self.send(200, pages.stack_rules(self.user()))
         if parts == ["healthz"]:
             return self.send(200, f"ok {self.lobby.build}".encode(), "text/plain")
         if parts == ["login"]:
@@ -838,7 +849,8 @@ class Handler(BaseHTTPRequestHandler):
         if what == "notify":
             err = game.set_contact(seat, req.get("email"), req.get("ntfy"))
         elif what == "action":
-            err = game.move(seat, req.get("kind"), req.get("card"), req.get("targets", []), req.get("extra", []))
+            err = game.move(seat, req.get("kind"), req.get("card"), req.get("targets", []),
+                            req.get("extra", []), req.get("version"))
         elif what == "claim":
             err = "Sign in first." if user is None else game.claim(seat, user["id"], user["name"])
         else:
@@ -876,18 +888,15 @@ def rules_html() -> bytes:
     guide = GUIDE.read_text(encoding="utf-8")
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
             'content="width=device-width,initial-scale=1"></head><body>'
-            + guide.replace("<!--/theme-->", "<!--/theme-->" + SITE_BAR, 1)   # after the inlined theme
+            + guide.replace("<!--/theme-->", "<!--/theme-->" + SITE_BAR +
+                            '<p style="text-align:center">This guide covers v1. <a href="/rules/v2">Read the v2 rules</a></p>', 1)
             + "</body></html>").encode()
 
 
 def board_html(token: str) -> bytes:
     """The browser board, with this seat's token baked in (read fresh, so edits show on reload)."""
-    app = (WEB / "app.html").read_text()
-    engine = (WEB / "engine.js").read_text()
     online = json.dumps({"token": token})
-    doc = inline_theme(app).replace("/*__ENGINE__*/", engine).replace("/*__ONLINE__*/null", online)
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
-            'content="width=device-width,initial-scale=1"></head><body>' + doc + "</body></html>").encode()
+    return inline_board().replace("/*__ONLINE__*/null", online).encode()
 
 
 def placeholder_url(url: str) -> bool:

@@ -41,3 +41,10 @@ def inline_theme(html: str) -> str:
         raise ValueError("page has no <!--theme--><!--/theme--> marker")
     block = theme_block()
     return MARK.sub(lambda _m: block, html, count=1)
+
+
+def inline_board() -> str:
+    """Use the same self-contained board for the offline build and online seats."""
+    html = inline_theme((WEB / "app.html").read_text(encoding="utf-8"))
+    engine = (WEB / "engine.js").read_text(encoding="utf-8")
+    return html.replace('<script src="engine.js"></script>', f"<script>\n{engine}\n</script>")

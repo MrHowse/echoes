@@ -93,6 +93,14 @@ RACE_DECK: tuple[CardType, ...] = (
 )
 
 
+# V2: every card can supply data or an XOR mask. Its printed opcode is a second
+# way to play it. Preserve v1's distribution of 32 singles, 8 pairs and 4 triples.
+STACK_DECK = (
+    CardType("XCHG", "plain", Effect(), Effect(), 22, (1, 2, 4, 8) * 4 + (3, 6, 9, 12, 7, 14)),
+    CardType("MOV", "plain", Effect(), Effect(), 22, (1, 2, 4, 8) * 4 + (3, 5, 6, 10, 11, 13)),
+)
+
+
 # 40 program cards. The engine deals from all 160 (input, output) pairs one or two bits
 # apart; a printed deck keeps the same 2:3 mix of one-bit and two-bit programs:
 # - 16 one-bit programs: every input once, every output once, each tile flipped 4 times.

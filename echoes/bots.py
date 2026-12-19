@@ -4,10 +4,11 @@ GameState.determinize), so it never sees hidden information."""
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from .cards import bits
-from .engine import Action, claimant, held_programs, legal_actions, resolve_manipulations, step
+from .engine import Action, claimant, held_programs, legal_actions, resolve_manipulations, stack_trace, step
 from .state import GameState
 
 
@@ -67,6 +68,8 @@ class GreedyBot(Bot):
             vps = [p.vp for p in state.players]
             others = max(v for i, v in enumerate(vps) if i != seat)
             return 100.0 * (vps[seat] - others)
+        if state.config.cpu_cycle == "stack":
+            return self.stack_value(state, seat)
         preview = state
         if preview_manips and state.pending:
             preview = state.clone()
@@ -93,6 +96,38 @@ class GreedyBot(Bot):
                 value[who] += self.data_value(state, who, state.data[card])
         others = max(v for i, v in enumerate(value) if i != seat)
         return value[seat] - others
+
+    def stack_value(self, state: GameState, seat: int) -> float:
+        """Score the projected delivery (including any swaps/copies above earlier
+        code). During loading, also value the chance to retrieve the outgoing data.
+        Other players' targets are guesses from determinize(), never their secrets."""
+        projected = stack_trace(state)[0][-1] if state.pending else [
+            state.data[c] if c is not None else None for c in state.memory]
+        if state.decisions:
+            projected = [None] * state.num_players
+            for i, d in state.decisions:
+                projected[i] = d
+        values = []
+        for i, p in enumerate(state.players):
+            sh = state.sheets[i]
+            score = p.vp
+            if sh:
+                need = state.registers[i] ^ sh.out
+                distance = bits(need)
+                def gain(d):
+                    if d is None:
+                        return 0
+                    after = bits(need ^ d)
+                    if after == 0:
+                        return sh.bonus
+                    return max(0, distance - after) * (2 if state.round < state.config.rounds else 0)
+
+                progress = 2 * (bits(sh.inp ^ sh.out) - distance) if state.round < state.config.rounds else 0
+                score += progress + gain(projected[i]) if projected[i] != need else sh.bonus
+                if not state.pending and not state.decisions:
+                    score += 0.65 * gain(projected[(i + 1) % state.num_players])
+            values.append(score)
+        return values[seat] - max(v for i, v in enumerate(values) if i != seat)
 
     def sheet_progress(self, state: GameState, i: int, time_left: float) -> float:
         """Partial credit for being close to completing a program (the best one held)."""
@@ -229,11 +264,14 @@ def make_bot(name: str) -> Bot:
         raise ValueError(f"unknown bot {name!r}; choose from {sorted(BOTS)}") from None
 
 
-def play_game(state: GameState, bots: list[Bot], rng: random.Random) -> GameState:
+def play_game(state: GameState, bots: list[Bot], rng: random.Random,
+              observe: Callable[[GameState], None] | None = None) -> GameState:
     """Run a game to the end with one bot per seat."""
     while not state.game_over:
         seat = state.current
         view = state.determinize(seat, rng)
         action = bots[seat].choose(view, seat, rng)
         step(state, action)
+        if observe is not None:
+            observe(state)
     return state

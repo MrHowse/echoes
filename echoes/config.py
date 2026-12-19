@@ -5,15 +5,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .cards import DEFAULT_DECK, RACE_DECK, CardType
+from .cards import DEFAULT_DECK, RACE_DECK, STACK_DECK, CardType
 
 
-TIE_BREAKS = ("none", "supply", "programs")
+TIE_BREAKS = ("none", "supply", "programs", "finish")
 
 # Bump when a rule of the Race Condition preset changes, so playtest stats can be split by rules.
 # 1.0: programs dealt from all 160 (input, output) pairs.
 # 1.1: programs dealt from the 40 printed program cards (4 Dec 2026).
 RULES_VERSION = "1.1"
+STACK_VERSION = "2.0"
 
 # Modules a game can switch on: name -> one-line description. An expansion adds its name
 # here and puts its rules behind `"name" in config.modules` (or MODULE_SETTINGS below).
@@ -53,7 +54,7 @@ class GameConfig:
     auto_stake: bool = True           # playing a card puts one of your cubes on it
     echo_to_owner: bool = False       # True = "pure A": echoes always pay the player who played the card
     tie_rule: str = "owner_then_fizzle"  # or "owner_then_seat"
-    tie_break: str = "supply"   # final ranking after VP: "supply", "programs" (then supply) or "none"
+    tie_break: str = "supply"   # "supply", "programs" (then supply), "finish" (programs then rounds) or "none"
     final_cascade: bool = True        # after the last round, everything left on the track echoes
     lock_echo_slot: bool = False      # no cubes may be added to/removed from cards in the echo slot
     # --- turn-order variants (the "last word" workshop) ---
@@ -63,7 +64,7 @@ class GameConfig:
                                       #   when everyone with tokens has passed since the last action
     # --- CPU cycle (Race Condition experiment) ---
     cpu_cycle: str = "round"          # "round": track shifts at round end | "turn": the program stack is one
-                                      #   queue and its front card executes at the end of EVERY player turn
+                                      #   queue executed every turn | "stack": load, patch, execute LIFO, decide
     pipeline_depth: int = 4           # turn mode: the front card only executes while the stack holds >= this many
                                       # (in turn mode, lock_echo_slot freezes locks on the front card)
     # --- Race Condition payload: registers and secret program sheets ---
@@ -100,8 +101,15 @@ class GameConfig:
             raise ValueError(f"unknown turn_structure {self.turn_structure!r}")
         if self.sheet_deck not in ("all", "printed"):
             raise ValueError(f"unknown sheet_deck {self.sheet_deck!r}")
-        if self.cpu_cycle not in ("round", "turn"):
+        if self.cpu_cycle not in ("round", "turn", "stack"):
             raise ValueError(f"unknown cpu_cycle {self.cpu_cycle!r}")
+        if self.cpu_cycle == "stack":
+            if self.modules or self.secret_locks or self.bonus_lock != "off" or self.start_cubes or self.cube_cap:
+                raise ValueError("v2 does not use locks or modules")
+            if (not self.payload or self.deck != STACK_DECK or self.turns_per_round != 2
+                    or self.turn_structure != "fixed" or self.turn_pattern != "cycle"
+                    or self.hand_size != 5 or self.hand_limit < 5 or self.programs_held != 1):
+                raise ValueError("use the Race Condition v2 preset")
         if self.track_length < 1:
             raise ValueError("track_length must be >= 1")
         if not 2 <= self.register_bits <= 8:
@@ -133,3 +141,11 @@ def race_condition(**overrides) -> GameConfig:
                 tie_break="programs")
     base.update(overrides)
     return GameConfig(**base)
+
+
+def race_v2(**overrides) -> GameConfig:
+    """Memory, a shared last-in-first-out code stack and program-only scoring."""
+    base = dict(deck=STACK_DECK, cpu_cycle="stack", auto_stake=False, start_cubes=0, cube_cap=0,
+                lock_echo_slot=False, final_cascade=False, tie_break="finish")
+    base.update(overrides)
+    return race_condition(**base)

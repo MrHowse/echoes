@@ -16,9 +16,10 @@ class PlayerState:
     reserve: int       # cubes not yet earned (gained via card effects)
     vp: int = 0
     programs: int = 0  # program sheets completed
+    program_rounds: tuple[int, ...] = ()  # public completion history, oldest first
 
     def clone(self) -> PlayerState:
-        return PlayerState(list(self.hand), self.supply, self.reserve, self.vp, self.programs)
+        return PlayerState(list(self.hand), self.supply, self.reserve, self.vp, self.programs, self.program_rounds)
 
 
 @dataclass
@@ -33,7 +34,7 @@ class TrackCard:
 
 @dataclass(frozen=True)
 class Pending:
-    """A manipulation waiting for round end. Targets are physical card ids."""
+    """A queued instruction. Targets are memory addresses in v2, card IDs otherwise."""
     seat: int
     card: int
     kind: str
@@ -73,7 +74,8 @@ class Stats:
 # banked_vp: VP from banking; loads/fetches/placements: turn actions; guard_locks / contest_locks:
 # locks placed (not the automatic one on loading) on your own loaded cards / on other players' cards.
 SEAT_STATS = ("captures", "hijacks", "hijacked", "lost", "executes", "banks", "banked_vp",
-              "loads", "fetches", "placements", "guard_locks", "contest_locks")
+              "loads", "fetches", "placements", "guard_locks", "contest_locks",
+              "xor", "xchg", "mov", "nop", "discards")
 
 
 @dataclass
@@ -85,7 +87,7 @@ class GameState:
     discard: list[int]
     slots: list[list[TrackCard]]         # slots[0] = Incoming, slots[L] = echoes next
     pending: list[Pending]
-    rng: random.Random
+    rng: random.Random | StackRng
     round: int = 1
     turn_in_round: int = 0               # turns taken so far this round
     start_seat: int = 0
@@ -98,7 +100,8 @@ class GameState:
     sheets: list[Sheet | None] = field(default_factory=list) # secret, per seat
     sheet_deck: list[Sheet] = field(default_factory=list)
     spares: list[list[Sheet]] = field(default_factory=list)  # experiment: extra programs held, per seat
-    decisions: list[tuple[int, int]] = field(default_factory=list)  # (seat, card) awaiting execute/bank
+    decisions: list[tuple[int, int]] = field(default_factory=list)  # (seat, card ID in v1 or delivered value in v2)
+    memory: list[int | None] = field(default_factory=list)  # v2: physical input card at each address
     bidding: list[int] = field(default_factory=list)         # experiment secret_locks: seats still to place
     bids: list[tuple[int, int]] = field(default_factory=list)  # (seat, card) locks placed in secret this round
     ending: bool = False                                     # game ended, decisions still to resolve
@@ -130,8 +133,11 @@ class GameState:
         return self.order[i]
 
     def clone(self, keep_log: bool = False) -> GameState:
-        rng = random.Random()
-        rng.setstate(self.rng.getstate())
+        if isinstance(self.rng, StackRng):
+            rng = StackRng(self.rng.seed32)
+        else:
+            rng = random.Random()
+            rng.setstate(self.rng.getstate())
         return GameState(
             config=self.config,
             table=self.table,
@@ -153,6 +159,7 @@ class GameState:
             sheet_deck=list(self.sheet_deck),
             spares=[list(x) for x in self.spares],
             decisions=list(self.decisions),
+            memory=list(self.memory),
             bidding=list(self.bidding),
             bids=list(self.bids),
             ending=self.ending,
@@ -196,6 +203,11 @@ class GameState:
         # Opponents' sheet OUTPUTs are secret: guess one that isn't already reached.
         for i, sh in enumerate(s.sheets):
             if i != seat and sh is not None:
+                if self.config.cpu_cycle == "stack":
+                    candidates = [b for a, b in PROGRAM_DECK if a == sh.inp and b != s.registers[i]]
+                    out = rng.choice(candidates)
+                    s.sheets[i] = Sheet(sh.inp, out, s.config.sheet_bonus_per_bit * bits(sh.inp ^ out))
+                    continue
                 out = rng.choice([v for v in range(1 << s.config.register_bits) if v != s.registers[i]])
                 s.sheets[i] = Sheet(sh.inp, out, sh.bonus)
         for i, held in enumerate(s.spares):
@@ -215,12 +227,30 @@ class GameState:
         return s
 
 
+class StackRng:
+    """Same Mulberry32 shuffle as web/engine.js so v2 deals replay on either engine."""
+
+    def __init__(self, seed: int):
+        self.seed32 = seed & 0xffffffff
+
+    def shuffle(self, cards: list) -> None:
+        for i in range(len(cards) - 1, 0, -1):
+            self.seed32 = (self.seed32 + 0x6D2B79F5) & 0xffffffff
+            t = self.seed32
+            t = ((t ^ (t >> 15)) * (t | 1)) & 0xffffffff
+            t ^= (t + (t ^ (t >> 7)) * (t | 61)) & 0xffffffff
+            j = ((t ^ (t >> 14)) * (i + 1)) >> 32
+            cards[i], cards[j] = cards[j], cards[i]
+
+
 def new_game(num_players: int, config: GameConfig | None = None, seed: int | None = None,
              keep_log: bool = True, rng: random.Random | None = None) -> GameState:
     """`rng` lets tests inject a replaying RNG (see tests/test_parity.py)."""
     if not 2 <= num_players <= 5:
         raise ValueError("Contested Echoes supports 2-5 players")
     config = config or GameConfig()
+    if rng is None and config.cpu_cycle == "stack":
+        rng = StackRng(seed if seed is not None else random.getrandbits(32))
     rng = rng or random.Random(seed)
     table = build_card_table(config.deck)
     deck = list(range(len(table)))
@@ -250,6 +280,14 @@ def new_game(num_players: int, config: GameConfig | None = None, seed: int | Non
     state.passed = [False] * num_players
     for ct in config.deck:
         state.stats.by_type[ct.name] = [0, 0, 0]
+    if config.cpu_cycle == "stack":
+        # Pick the first scheduler tie-break seat fairly, then rotate each round.
+        boot = list(state.order)
+        rng.shuffle(boot)
+        state.start_seat = boot[0]
+        state.order = state.order[boot[0]:] + state.order[:boot[0]]
+        state.memory = [None] * num_players
+        state.stats.by_type = {k: [0, 0, 0] for k in ("LOAD", "XOR", "XCHG", "MOV", "NOP")}
     state.stats.per_seat = [dict.fromkeys(SEAT_STATS, 0) for _ in range(num_players)]
     state.log.append(f"New game: {num_players} players, seed {seed}")
     return state

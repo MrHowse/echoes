@@ -68,7 +68,7 @@ def top(title: str, sub: str = "") -> str:
             '<label style="flex-direction:row;align-items:center;gap:6px">theme:<select data-skin-picker></select></label></div>')
 
 
-RULES_LINK = '<a href="/rules">rules</a>'
+RULES_LINK = '<a href="/rules/v2">v2 rules</a><a href="/rules">v1 rules</a>'
 
 # Copy buttons (data-copy): the clipboard needs HTTPS or localhost, so fall back to selecting the link.
 COPY_JS = """<script>document.addEventListener("click", (ev) => {
@@ -132,18 +132,38 @@ def new_game_form(error: str = "", need_password: bool = False, user: dict | Non
           '<input name="password" type="password" required autocomplete="current-password"></label>') if need_password else ""
     hint = ('<p class="c">// type @username to put the game on that player\'s list and count it in their stats; '
             'a plain name makes a guest seat</p>') if user else ""
-    mods = ('<fieldset class="mods"><legend>optional rules <span class="c">// Race Condition only; '
+    mods = ('<fieldset class="mods"><legend>optional rules <span class="c">// Race Condition v1 only, '
             'see the rules page</span></legend>'
             + "".join(f'<label class="chk"><input type="checkbox" name="mod_{m}"{" checked" if v.get("mod_" + m) else ""}>'
                       f'<span><b>{m}</b><br><span class="c">// {e(KNOWN_MODULES[m].split(": ", 1)[-1])}</span></span></label>'
                       for m in GAME_OPTIONS) + "</fieldset>")
     return f"""<form class="panel" method="post" action="/new">
-  <label style="margin-bottom:12px">game<select name="preset"><option value="race">Race Condition</option>
+  <label style="margin-bottom:12px">game<select name="preset">
+  <option value="race2">Race Condition v2 · Code stack</option>
+  <option value="race"{" selected" if v.get("preset") == "race" else ""}>Race Condition v1 · Locks</option>
   <option value="classic"{" selected" if v.get("preset") == "classic" else ""}>Contested Echoes (classic)</option></select></label>
+  <p class="note" id="stackInfo">Send data to your neighbour. Push code onto the stack to repair your input or divert theirs.
+  <a href="/rules/v2" target="_blank" rel="noopener">How to play v2</a></p>
+  <p><button type="button" class="btn small" id="soloSeats">Set up solo vs 3 bots</button></p>
   <div class="grid">{seats}</div>{mods}{hint}{pw}{err(error)}
   <p class="c">// bots are played by the server, so a game with bots keeps moving even when nobody has it open</p>
   <button class="btn" type="submit">create_game()</button>
-</form>"""
+</form><script>
+const preset = document.querySelector('select[name="preset"]');
+function showPreset() {{
+  const mods = preset.form.querySelector('.mods');
+  mods.hidden = mods.disabled = preset.value !== 'race';
+  document.getElementById('stackInfo').hidden = preset.value !== 'race2';
+}}
+preset.addEventListener('change', showPreset);
+document.getElementById('soloSeats').addEventListener('click', () => {{
+  ['human', 'greedy', 'greedy', 'greedy', ''].forEach((kind, i) => {{
+    preset.form.elements['seat' + i].value = kind;
+    if (i) preset.form.elements['name' + i].value = '';
+  }});
+}});
+showPreset();
+</script>"""
 
 
 def home(user: dict | None, games: list[dict], form: str, setup_needed: bool) -> bytes:
@@ -162,7 +182,7 @@ def home(user: dict | None, games: list[dict], form: str, setup_needed: bool) ->
                 links = " ".join(f'<a href="/play/{e(t)}">play seat {s}</a>' for s, t in g["seats"])
                 if g["admin"]:
                     links += f' <a href="/game/{e(g["admin"])}">links</a>'
-                rows.append(f'<div class="{cls}"><span><b class="n">{e(g["id"])}</b> {e(g["players"])}</span>'
+                rows.append(f'<div class="{cls}"><span><b class="n">{e(g["id"])}</b> · {e(g["rules"])} · {e(g["players"])}</span>'
                             f'<span class="{"v" if g["your_turn"] else "c"}">{e(g["status"])}</span><span>{links}</span></div>')
             parts.append('<div class="games">' + "".join(rows) + "</div>")
         else:
@@ -180,11 +200,45 @@ def game_links(g, base: str, user: dict | None) -> bytes:
         + "</div>" for i, s in enumerate(g.seats))
     st = g.state
     status = "game over" if st.game_over else f"round {st.round}, waiting for seat {chr(65 + st.current)}"
-    note = (f'<span class="c">// {status}. Keep this page\'s address private: '
+    note = (f'<span class="c">// {e(g.rules)} · {status}. Keep this page\'s address private: '
             'it is the only place these links are listed.</span>')
     return page("Game links", f"""
 {top(f'game <span class="n">{e(g.id)}</span>', note)}
 <div class="panel"><p class="c" style="margin-top:0">// send each human player their own link, privately: anyone with a link plays that seat</p>{rows}</div>""", user)
+
+
+def stack_rules(user: dict | None) -> bytes:
+    return page("Race Condition v2", top("Race Condition v2 · Code stack") + """
+<section class="panel">
+<p>Turn your public four-bit register into the output on your secret program. A one-bit program scores
+4 VP and a two-bit program scores 8 VP. Score it, reveal it and start the next one at its input.</p>
+<h2>One round</h2>
+<p>Everyone starts with five cards. The leader plays first in each pass. A rotating start seat breaks ties.
+Your address always stays the same.</p>
+<ol>
+<li><b>Load.</b> Send one card's value to the next seat in letter order. The last seat sends to A.
+Keep a useful card for the patch pass.</li>
+<li><b>Patch.</b> Spend a second card. Use its value as an XOR mask, its printed instruction, or NOP.
+The preview shows what would happen if the stack ran now. Anyone still to play can change the result.</li>
+<li><b>Run.</b> The last patch goes first. Each instruction reads whatever is in memory
+when it runs. The CPU delivers the final value at your address to you.</li>
+<li><b>Decide.</b> Apply the value to flip each lit bit in your register, or discard the value
+and keep your register. Then everyone draws back to five.</li>
+</ol>
+<h2>Instructions</h2>
+<p><code>XOR [C], 0x2</code> flips the 2 bit at C. Bits are worth 8, 4, 2, 1 from left to right.</p>
+<p><code>XCHG [A], [C]</code> swaps your own input at A with C's input.</p>
+<p><code>MOV [A], [C]</code> copies C into A. Pick any destination first, then a different source.
+The source keeps its value. <code>NOP</code> spends the card and changes nothing.</p>
+<h2>A repair in three lines</h2>
+<p>You are A and need 0x4 to turn 0x3 into 0x7. B has queued an exchange with A, then C queued an
+exchange with B. C holds 0x6. Push <code>XOR [C], 0x2</code>. It runs first, turning C's 0x6 into 0x4.
+The exchanges take that 0x4 through B to you.</p>
+<p>After six rounds, most VP wins. If tied, more completed programs wins. Then compare the rounds
+when you finished your last programs. Earlier wins. If still tied, work backwards through previous
+programs. Identical records share the win.
+The board counts a delivery as rerouted if it came from another address, including by copy.</p>
+<a href="/rules">Read the original v1 rules</a></section>""", user)
 
 
 # ---- accounts ----------------------------------------------------------------------
@@ -318,9 +372,14 @@ def design(user: dict, d: dict, versions: list[str]) -> bytes:
         body += "<h2># humans_and_bots</h2>" + _table(
             [("kind", "seat type"), ("seats", "seats"), ("win_pct", "win %"), ("avg_vp", "avg VP"),
              ("programs", "programs"), ("hijacks", "hijacks")], d["kinds"], {"seats", "win_pct", "avg_vp", "programs", "hijacks"})
-        body += "<h2># turns_spent_on</h2><p class=c>// share of turn actions (is placing locks too much of the game?)</p>" + _table(
-            [("who", "who"), ("loads", "load %"), ("fetches", "fetch %"), ("placements", "place locks %")], d["actions"],
-            {"loads", "fetches", "placements"})
+        if d["actions"]:
+            body += "<h2># v1_turns</h2>" + _table(
+                [("who", "who"), ("loads", "load %"), ("fetches", "fetch %"), ("placements", "place locks %")], d["actions"],
+                {"loads", "fetches", "placements"})
+        if d["patches"]:
+            body += "<h2># v2_patches</h2><p class=c>// rerouted data includes copies from other addresses</p>" + _table(
+                [("who", "who"), ("xor", "XOR %"), ("xchg", "XCHG %"), ("mov", "MOV %"), ("nop", "NOP %")],
+                d["patches"], {"xor", "xchg", "mov", "nop"})
         body += "<h2># cards</h2>" + _table([("card", "card"), ("per_game", "loaded per game"), ("hijack_pct", "data hijacked %")],
                                             d["cards"], {"per_game", "hijack_pct"})
     sv = d["survey"]

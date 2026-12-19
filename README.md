@@ -1,4 +1,9 @@
-# Contested Echoes (working title)
+# Race Condition
+
+[Play online](https://rc.zombuzz.com/) or open `web/app.html` locally.
+New browser games default to **v2 · Code stack**. Choose **v1 · Locks** or
+**Contested Echoes (classic)** in setup to play the earlier versions.
+See [the v2 rules and simulation results](docs/RACE_CONDITION_V2.md).
 
 Digital-first prototype of a board game about contested future actions.
 Pure Python, standard library only (pytest for tests); tested on Python 3.13. See DESIGN.md.
@@ -7,6 +12,8 @@ Pure Python, standard library only (pytest for tests); tested on Python 3.13. Se
 python -m echoes.play --seats human,greedy,greedy,greedy     # play in the terminal
 python -m echoes.play --seats human,human,greedy             # hot-seat
 python -m echoes.sim --games 300 --players 2,3,4,5          # balance report
+python -m echoes.sim --compare --games 1000 --seed 17 --workers 4  # v1 and v2
+python -m echoes.sim --v2 --players 4 --games 100           # v2 only
 python -m echoes.sim --players 4 --echo-to-owner             # pure-A variant
 python -m echoes.sim --players 4 --set final_cascade=false   # any config switch
 python -m pytest -q
@@ -17,8 +24,9 @@ Layout: `echoes/cards.py` (card data), `config.py` (rule switches), `state.py`,
 
 ## Browser version
 
-`web/engine.js` is a JavaScript port of the engine and bots; `web/app.html` is the
-board. `python web/build.py` inlines them into `web/dist/contested-echoes.html`
+`web/engine.js` is a JavaScript port of the engine and bots. The online server
+and `python web/build.py` both use `inline_board()` to bundle it with `web/app.html`.
+The build writes a standalone copy to `web/dist/contested-echoes.html`
 (open it in any browser). After any rule change, update both engines and re-record
 the parity fixtures: `node web/parity.js > tests/fixtures/parity.json`, then pytest.
 
@@ -33,7 +41,7 @@ Friends helping with the design: start with `docs/guide/welcome.html` (open it i
 the game, rules decisions and their evidence, playtest results, pain points and open questions,
 as of 6 Dec 2026.
 
-## Print and play
+## Print and play (v1)
 
 Ready-made PDFs are in `print/`, in A4 and US Letter (`-a4` / `-letter`):
 
@@ -78,8 +86,8 @@ python -m echoes.server --host 0.0.0.0 --port 8000 --password CHANGE-ME --public
   page with one private link per seat. Signed-in players create games without the
   password; anyone else enters it. Send each player their own link privately: whoever
   holds a seat's link plays that seat, with or without an account.
-- `/rules` serves the rules and strategy guide (`docs/guide/race-condition-guide.html`).
-  Every page links to it; the board opens it in a new tab so the game stays open.
+- `/rules/v2` covers the code stack. `/rules` serves the v1 rules and strategy guide
+  (`docs/guide/race-condition-guide.html`). Each board opens its rules in a new tab.
 - The server runs the rules. Each browser receives only its own hand and program
   sheet; other hands, other programs, the deck order and the seed never leave the
   server. Every move is checked against the legal moves.

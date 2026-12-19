@@ -12,13 +12,11 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
-from echoes.webtheme import inline_theme  # noqa: E402
+from echoes.webtheme import inline_board, inline_theme  # noqa: E402
 
-html = (HERE / "app.html").read_text(encoding="utf-8")
-engine = (HERE / "engine.js").read_text(encoding="utf-8")
 out = HERE / "dist" / "contested-echoes.html"
 out.parent.mkdir(exist_ok=True)
-out.write_text(inline_theme(html).replace("/*__ENGINE__*/", engine), encoding="utf-8")
+out.write_text(inline_board(), encoding="utf-8")
 print(f"wrote {out} ({out.stat().st_size // 1024} KB)")
 
 for guide in sorted((HERE.parent / "docs" / "guide").glob("*.html")):

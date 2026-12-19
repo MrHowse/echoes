@@ -42,13 +42,15 @@ from .state import GameState, Pending, TrackCard
 
 @dataclass(frozen=True)
 class Action:
-    kind: str                       # "play" | "draw" | "commit" | "pass" | "execute" | "bank"
-    card: int | None = None         # card played (kind == "play")
-    targets: tuple[int, ...] = ()   # card ids: manipulation targets, or cube placements
+    kind: str                       # V2 also uses load, xor, xchg, mov, nop, discard
+    card: int | None = None         # physical card used, if any
+    targets: tuple[int, ...] = ()   # memory addresses in v2, card IDs otherwise
     extra: tuple[int, ...] = ()     # experiment bonus_lock: a lock placed with a load or fetch
     swap: bool = False              # experiment fetch_swap: this fetch also swaps your program
 
     def describe(self, state: GameState) -> str:
+        if state.config.cpu_cycle == "stack":
+            return stack_instruction(state, state.current, self)
         more = "".join(f" + lock on {state.name(c)}" for c in self.extra) + (" + new program" if self.swap else "")
         if self.kind == "play":
             assert self.card is not None
@@ -106,6 +108,8 @@ def _is_locked_position(cfg, slot: int, index: int) -> bool:
 def legal_actions(state: GameState) -> list[Action]:
     if state.game_over:
         return []
+    if state.config.cpu_cycle == "stack":
+        return _stack_actions(state)
     if state.decisions:
         seat, card = state.decisions[0]
         return [Action("execute", card), Action("bank", card)]
@@ -230,6 +234,9 @@ def step(state: GameState, action: Action) -> None:
     me = state.players[seat]
     state.stats.actions[action.kind] = state.stats.actions.get(action.kind, 0) + 1
     _log(state, f"R{state.round} {chr(65 + seat)}: {action.describe(state)}")
+    if cfg.cpu_cycle == "stack":
+        _stack_step(state, action)
+        return
     turn_stat = {"play": "loads", "draw": "fetches", "commit": "placements"}.get(action.kind)
     if turn_stat and state.stats.per_seat:
         state.stats.per_seat[seat][turn_stat] += 1
@@ -507,28 +514,34 @@ def _decide(state: GameState, action: Action) -> None:
             ps[seat]["banked_vp"] += bits(d)
         _log(state, f"  {who} banks {d:X}: +{bits(d)} VP")
     else:
-        before = state.registers[seat]
-        state.registers[seat] ^= d
-        _log(state, f"  {who} executes {d:X}: register {before:X} -> {state.registers[seat]:X}")
-        held = held_programs(state, seat)
-        sh = next((h for h in held if state.registers[seat] == h.out), None)
-        if sh is not None:
-            state.players[seat].vp += sh.bonus
-            state.players[seat].programs += 1
-            state.stats.sheets += 1
-            _log(state, f"  {who} completes program {sh.inp:X} -> {sh.out:X}: +{sh.bonus} VP")
-            new = state.sheet_deck.pop() if state.sheet_deck else None
-            if sh is state.sheets[seat]:
-                state.sheets[seat] = new
-            else:
-                state.spares[seat].remove(sh)
-                if new is not None:
-                    state.spares[seat].append(new)
-            if new is not None and len(held) == 1:
-                state.registers[seat] = new.inp
-                _log(state, f"  {who} loads a new program: register -> {new.inp:X}")
+        _execute_value(state, seat, d)
     if state.ending and not state.decisions:
         _finalize(state)
+
+
+def _execute_value(state: GameState, seat: int, d: int) -> None:
+    who = chr(65 + seat)
+    before = state.registers[seat]
+    state.registers[seat] ^= d
+    _log(state, f"  {who} executes {d:X}: register {before:X} -> {state.registers[seat]:X}")
+    held = held_programs(state, seat)
+    sh = next((h for h in held if state.registers[seat] == h.out), None)
+    if sh is not None:
+        state.players[seat].vp += sh.bonus
+        state.players[seat].programs += 1
+        state.players[seat].program_rounds += (state.round,)
+        state.stats.sheets += 1
+        _log(state, f"  {who} completes program {sh.inp:X} -> {sh.out:X}: +{sh.bonus} VP")
+        new = state.sheet_deck.pop() if state.sheet_deck else None
+        if sh is state.sheets[seat]:
+            state.sheets[seat] = new
+        else:
+            state.spares[seat].remove(sh)
+            if new is not None:
+                state.spares[seat].append(new)
+        if new is not None and len(held) == 1:
+            state.registers[seat] = new.inp
+            _log(state, f"  {who} loads a new program: register -> {new.inp:X}")
 
 
 def held_programs(state: GameState, seat: int) -> list:
@@ -542,6 +555,116 @@ def _shift(state: GameState) -> None:
     for s in range(L, 0, -1):
         state.slots[s] = state.slots[s - 1]
     state.slots[0] = []
+
+
+# Race Condition 2.0. Seats are fixed memory addresses. The scheduler can change
+# the order of play without changing the neighbour to whom a seat sends data.
+def _stack_actions(s: GameState) -> list[Action]:
+    if s.decisions:
+        return [Action("execute"), Action("discard")]
+    seat = s.current
+    hand = s.players[seat].hand
+    n = s.num_players
+    if s.turn_in_round < n:
+        return [Action("load", card) for card in hand]
+    actions = []
+    for card in hand:
+        actions.extend(Action("xor", card, (i,)) for i in range(n))
+        if s.table[card].name == "XCHG":
+            actions.extend(Action("xchg", card, (i,)) for i in range(n) if i != seat)
+        else:
+            actions.extend(Action("mov", card, (dst, src)) for dst in range(n) for src in range(n) if dst != src)
+        actions.append(Action("nop", card))
+    return actions
+
+
+def stack_instruction(s: GameState, seat: int, op: Action | Pending) -> str:
+    def addr(i):
+        return f"[{chr(65+i)}]"
+
+    if op.kind == "load":
+        return f"LOAD {addr((seat + 1) % s.num_players)}, 0x{s.data[op.card]:X}"
+    if op.kind == "xor":
+        return f"XOR {addr(op.targets[0])}, 0x{s.data[op.card]:X}"
+    if op.kind == "xchg":
+        return f"XCHG {addr(seat)}, {addr(op.targets[0])}"
+    if op.kind == "mov":
+        return f"MOV {addr(op.targets[0])}, {addr(op.targets[1])}"
+    if op.kind == "nop":
+        return "NOP"
+    return f"{op.kind.upper()} 0x{s.decisions[0][1]:X}"
+
+
+def stack_trace(s: GameState, patch: Action | None = None) -> tuple[list[list[int | None]], list[int]]:
+    """Pure CPU preview, also used for execution. Each row follows one instruction.
+    Track the original address independently of the value (copies and equal data)."""
+    values = [s.data[c] if c is not None else None for c in s.memory]
+    sources = list(range(s.num_players))
+    rows = [values.copy()]
+    stack = s.pending
+    if patch:
+        stack = stack + [Pending(s.current, patch.card, patch.kind, patch.targets)]
+    for op in reversed(stack):
+        if op.kind == "xor":
+            values[op.targets[0]] ^= s.data[op.card]
+        elif op.kind == "xchg":
+            a, b = op.seat, op.targets[0]
+            values[a], values[b] = values[b], values[a]
+            sources[a], sources[b] = sources[b], sources[a]
+        elif op.kind == "mov":
+            dst, src = op.targets
+            values[dst], sources[dst] = values[src], sources[src]
+        elif op.kind != "nop":
+            raise ValueError("unknown stack instruction")
+        rows.append(values.copy())
+    return rows, sources
+
+
+def _stack_step(s: GameState, a: Action) -> None:
+    seat, n = s.current, s.num_players
+    per = s.stats.per_seat
+    if s.decisions:
+        _, value = s.decisions.pop(0)
+        if a.kind == "execute":
+            per[seat]["executes"] += 1
+            _execute_value(s, seat, value)
+        else:
+            per[seat]["discards"] += 1
+        if not s.decisions:
+            if s.round < s.config.rounds:
+                s.discard.extend(s.memory)
+                s.discard.extend(op.card for op in s.pending)
+                s.memory = [None] * n
+                s.pending.clear()
+                for i in range(n):
+                    _draw(s, i, s.config.hand_size - len(s.players[i].hand))
+            _end_round(s)
+        return
+
+    s.players[seat].hand.remove(a.card)
+    per[seat]["loads" if a.kind == "load" else a.kind] += 1
+    s.stats.by_type[a.kind.upper()][0] += 1
+    if a.kind == "load":
+        s.memory[(seat + 1) % n] = a.card
+    else:
+        s.pending.append(Pending(seat, a.card, a.kind, a.targets))
+    s.turn_in_round += 1
+    if s.turn_in_round != 2 * n:
+        return
+
+    rows, sources = stack_trace(s)
+    _log(s, "-- Run stack (top first) --")
+    for op, row in zip(reversed(s.pending), rows[1:]):
+        _log(s, f"  {stack_instruction(s, op.seat, op)} -> " + " ".join(f"{v:X}" for v in row))
+    for i in s.order:
+        s.decisions.append((i, rows[-1][i]))
+        s.stats.echoes += 1
+        per[i]["captures"] += 1
+        if sources[i] != i:
+            s.stats.stolen += 1
+            per[i]["hijacks"] += 1
+            per[sources[i]]["hijacked"] += 1
+            s.stats.by_type["LOAD"][2] += 1
 
 
 def _end_round(state: GameState) -> None:
@@ -605,10 +728,13 @@ def _finalize(state: GameState) -> None:
     _log(state, "Final: " + ", ".join(f"{chr(65 + i)} {p.vp} VP" for i, p in enumerate(state.players)))
 
 
-def rank_key(rule: str, vp: int, programs: int, supply: int) -> tuple[int, ...]:
+def rank_key(rule: str, vp: int, programs: int, supply: int, rounds: tuple[int, ...] = ()) -> tuple[int, ...]:
     """Final ranking key: VP first, then the configured tie-breaker."""
     if rule == "none":
         return (vp,)
+    if rule == "finish":
+        # Earlier completion wins. Compare the last program first, then work back.
+        return (vp, programs, *(-r for r in reversed(rounds)))
     if rule == "programs":
         return (vp, programs, supply)
     return (vp, supply)
@@ -617,7 +743,7 @@ def rank_key(rule: str, vp: int, programs: int, supply: int) -> tuple[int, ...]:
 def winners(state: GameState, rule: str | None = None) -> list[int]:
     """Highest rank_key; anyone still level shares the win."""
     rule = rule or state.config.tie_break
-    key = [rank_key(rule, p.vp, p.programs, p.supply) for p in state.players]
+    key = [rank_key(rule, p.vp, p.programs, p.supply, p.program_rounds) for p in state.players]
     best = max(key)
     return [i for i, k in enumerate(key) if k == best]
 
@@ -629,6 +755,9 @@ def validate(state: GameState, kind: str, card: int | None = None,
     legal_actions lists one copy per card type, so a request naming another
     copy of the same type is matched by type and mapped back to its own id."""
     legal = [a for a in legal_actions(state) if not a.swap]
+    if state.config.cpu_cycle == "stack":
+        action = Action(kind, card, tuple(targets), tuple(extra))
+        return action if action in legal else "Not a legal v2 move for this phase."
     key = lambda ts: tuple(sorted(ts))  # noqa: E731
     want = key(targets)
     extra = tuple(extra)

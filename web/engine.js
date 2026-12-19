@@ -32,6 +32,11 @@ const Echoes = (() => {
     { name: "KILL", kind: "sabotage", now: E(), echo: E(), count: 4, data: [1, 2, 4, 8] },
     { name: "DATA", kind: "plain", now: E(), echo: E(), count: 4, data: [7, 11, 13, 14] },
   ];
+  const singles = Array(4).fill([1, 2, 4, 8]).flat();
+  const STACK_DECK = [
+    { name: "XCHG", kind: "plain", count: 22, data: [...singles, 3, 6, 9, 12, 7, 14] },
+    { name: "MOV", kind: "plain", count: 22, data: [...singles, 3, 5, 6, 10, 11, 13] },
+  ];
   const bits = (x) => { let n = 0; while (x) { n += x & 1; x >>= 1; } return n; };
   const hex = (x) => x.toString(16).toUpperCase();
   const KIND_TEXT = {
@@ -69,6 +74,9 @@ const Echoes = (() => {
   const RACE_CONFIG = { deck: RACE_DECK, payload: true, cpu_cycle: "turn", pipeline_depth: 6,
                         lock_echo_slot: true, turn_order: "score",
                         sheet_distances: [1, 2], sheet_bonus_per_bit: 4, sheet_deck: "printed", tie_break: "programs" };
+
+  const STACK_CONFIG = { ...RACE_CONFIG, deck: STACK_DECK, cpu_cycle: "stack", auto_stake: false,
+    start_cubes: 0, cube_cap: 0, lock_echo_slot: false, final_cascade: false, tie_break: "finish" };
 
   // Mirror echoes/cards.py PROGRAM_DECK: the 40 printed program cards (input, output).
   const PROGRAM_DECK = [
@@ -127,6 +135,10 @@ const Echoes = (() => {
   function newGame(numPlayers, config = {}, seed = 1, opts = {}) {
     if (numPlayers < 2 || numPlayers > 5) throw new Error("2-5 players");
     const cfg = { ...DEFAULT_CONFIG, ...config };
+    if (cfg.cpu_cycle === "stack" && (cfg.modules.length || cfg.start_cubes || cfg.cube_cap ||
+        cfg.bonus_lock !== "off" || cfg.secret_locks || cfg.turn_pattern !== "cycle" ||
+        cfg.turn_structure !== "fixed" || cfg.turns_per_round !== 2 || cfg.hand_size !== 5 ||
+        cfg.hand_limit < 5 || !cfg.payload)) throw new Error("Use the Race Condition v2 preset");
     for (const m of cfg.modules || []) Object.assign(cfg, MODULE_SETTINGS[m] || {});
     const deckSpec = config.deck || DEFAULT_DECK;
     const rng = opts.rng || makeRng(seed);
@@ -136,7 +148,7 @@ const Echoes = (() => {
     const players = [];
     for (let i = 0; i < numPlayers; i++) {
       players.push({ hand: deck.slice(0, cfg.hand_size), supply: cfg.start_cubes,
-                     reserve: cfg.cube_cap - cfg.start_cubes, vp: 0, programs: 0 });
+                     reserve: cfg.cube_cap - cfg.start_cubes, vp: 0, programs: 0, programRounds: [] });
       deck = deck.slice(cfg.hand_size);
     }
     const s = {
@@ -149,13 +161,17 @@ const Echoes = (() => {
       stats: { echoes: 0, stolen: 0, fizzled: 0, active: 0, sheets: 0, actions: { play: 0, draw: 0, commit: 0, pass: 0 } },
       lastEvents: [],
       data: [], registers: [], sheets: [], sheetDeck: [], decisions: [], ending: false,
-      bidding: [], bids: [],
+      bidding: [], bids: [], memory: cfg.cpu_cycle === "stack" ? players.map(() => null) : [],
     };
     if (cfg.payload) {
       for (const ct of deckSpec) for (let i = 0; i < ct.count; i++) s.data.push(ct.data ? ct.data[i] : 0);
       s.sheetDeck = makeSheets(cfg);
       rng.shuffle(s.sheetDeck);
       for (let i = 0; i < numPlayers; i++) { const sh = s.sheetDeck.pop(); s.sheets.push(sh); s.registers.push(sh.inp); }
+    }
+    if (cfg.cpu_cycle === "stack") {
+      s.startSeat = rng.shuffle(s.order.slice())[0];
+      s.order = s.order.slice(s.startSeat).concat(s.order.slice(0, s.startSeat));
     }
     return s;
   }
@@ -190,6 +206,7 @@ const Echoes = (() => {
       stats: { ...s.stats, actions: { ...s.stats.actions } },
       registers: s.registers.slice(), sheets: s.sheets.slice(), sheetDeck: s.sheetDeck.slice(),
       decisions: s.decisions.map((d) => d.slice()),
+      memory: s.memory.slice(),
       bidding: (s.bidding || []).slice(), bids: (s.bids || []).map((b) => b.slice()),
       rng: rngState,
     };
@@ -216,6 +233,10 @@ const Echoes = (() => {
     d.deck = hidden;
     d.sheets = d.sheets.map((sh, i) => {
       if (i === seat || !sh) return sh;
+      if (s.config.cpu_cycle === "stack") {
+        const [, out] = rng.choice(PROGRAM_DECK.filter(([a,b]) => a === sh.inp && b !== d.registers[i]));
+        return { inp: sh.inp, out, bonus: s.config.sheet_bonus_per_bit * bits(sh.inp ^ out) };
+      }
       const opts = []; for (let v = 0; v < 1 << d.config.register_bits; v++) if (v !== d.registers[i]) opts.push(v);
       return { inp: sh.inp, out: rng.choice(opts), bonus: sh.bonus };
     });
@@ -296,6 +317,7 @@ const Echoes = (() => {
 
   function legalActions(s) {
     if (s.gameOver) return [];
+    if (s.config.cpu_cycle === "stack") return stackActions(s);
     if (s.decisions.length) {
       const card = s.decisions[0][1];
       return [{ kind: "execute", card, targets: [] }, { kind: "bank", card, targets: [] }];
@@ -346,6 +368,12 @@ const Echoes = (() => {
   /** Check a requested action; returns the canonical action or an error string. */
   function validate(s, want) {
     const legal = legalActions(s);
+    if (s.config.cpu_cycle === "stack") {
+      const targets = want.targets || [];
+      return !(want.extra || []).length && legal.find(a => a.kind === want.kind && a.card === (want.card ?? null) &&
+        a.targets.length === targets.length && a.targets.every((t, i) => t === targets[i])) ||
+        "Not a legal v2 move for this phase.";
+    }
     const key = (ts) => ts.slice().sort((a, b) => a - b).join(",");
     if (want.kind === "execute" || want.kind === "bank") {
       return legal.find((a) => a.kind === want.kind) || "No captured data to decide on.";
@@ -373,6 +401,7 @@ const Echoes = (() => {
   function log(s, msg) { if (s.keepLog) { s.log.push(msg); s.lastEvents.push(msg); } }
 
   function describeAction(s, a) {
+    if (s.config.cpu_cycle === "stack") return stackInstruction(s, current(s), a);
     const more = (a.extra || []).map((c) => ` + lock on ${cardName(s, c)}`).join("");
     if (a.kind === "play") {
       const t = a.targets.map((c) => cardName(s, c)).join(", ");
@@ -424,6 +453,7 @@ const Echoes = (() => {
     s.lastEvents = [];
     s.stats.actions[a.kind] = (s.stats.actions[a.kind] || 0) + 1;
     log(s, `R${s.round} ${seatChar(seat)}: ${describeAction(s, a)}`);
+    if (cfg.cpu_cycle === "stack") { stackStep(s, a); return; }
     if (a.kind === "execute" || a.kind === "bank") { decide(s, a); return; }
     if (s.decisions.length) throw new Error("a captured card must be executed or banked first");
     if (a.kind === "bid") { bid(s, seat, a); return; }
@@ -594,21 +624,110 @@ const Echoes = (() => {
       s.players[seat].vp += bits(d);
       log(s, `  ${who} banks ${hex(d)}: +${bits(d)} VP`);
     } else {
-      const before = s.registers[seat];
-      s.registers[seat] ^= d;
-      log(s, `  ${who} executes ${hex(d)}: register ${hex(before)} -> ${hex(s.registers[seat])}`);
-      const sh = s.sheets[seat];
-      if (sh && s.registers[seat] === sh.out) {
-        s.players[seat].vp += sh.bonus;
-        s.players[seat].programs += 1;
-        s.stats.sheets += 1;
-        log(s, `  ${who} completes program ${hex(sh.inp)} -> ${hex(sh.out)}: +${sh.bonus} VP`);
-        const nw = s.sheetDeck.length ? s.sheetDeck.pop() : null;
-        s.sheets[seat] = nw;
-        if (nw) { s.registers[seat] = nw.inp; log(s, `  ${who} loads a new program: register -> ${hex(nw.inp)}`); }
-      }
+      executeValue(s, seat, d);
     }
     if (s.ending && !s.decisions.length) finalize(s);
+  }
+
+  function executeValue(s, seat, d) {
+    const who = seatChar(seat);
+    const before = s.registers[seat];
+    s.registers[seat] ^= d;
+    log(s, `  ${who} executes ${hex(d)}: register ${hex(before)} -> ${hex(s.registers[seat])}`);
+    const sh = s.sheets[seat];
+    if (sh && s.registers[seat] === sh.out) {
+      s.players[seat].vp += sh.bonus;
+      s.players[seat].programs += 1;
+      s.players[seat].programRounds = s.players[seat].programRounds.concat(s.round);
+      s.stats.sheets += 1;
+      log(s, `  ${who} completes program ${hex(sh.inp)} -> ${hex(sh.out)}: +${sh.bonus} VP`);
+      const nw = s.sheetDeck.length ? s.sheetDeck.pop() : null;
+      s.sheets[seat] = nw;
+      if (nw) { s.registers[seat] = nw.inp; log(s, `  ${who} loads a new program: register -> ${hex(nw.inp)}`); }
+    }
+  }
+
+  // Race Condition v2. Instructions address memory slots, never physical cards.
+  function stackActions(s) {
+    if (s.decisions.length) return ["execute", "discard"].map(kind => ({ kind, card: null, targets: [] }));
+    const seat = current(s), hand = s.players[seat].hand, n = s.players.length;
+    if (s.turnInRound < n) return hand.map(card => ({ kind: "load", card, targets: [] }));
+    const actions = [];
+    for (const card of hand) {
+      for (let i = 0; i < n; i++) actions.push({ kind: "xor", card, targets: [i] });
+      if (s.table[card].name === "XCHG") {
+        for (let i = 0; i < n; i++) if (i !== seat) actions.push({ kind: "xchg", card, targets: [i] });
+      } else {
+        for (let dst = 0; dst < n; dst++) for (let src = 0; src < n; src++)
+          if (dst !== src) actions.push({ kind: "mov", card, targets: [dst, src] });
+      }
+      actions.push({ kind: "nop", card, targets: [] });
+    }
+    return actions;
+  }
+
+  function stackInstruction(s, seat, op) {
+    const addr = i => `[${seatChar(i)}]`;
+    const [a, b] = op.targets;
+    switch (op.kind) {
+      case "load": return `LOAD ${addr((seat + 1) % s.players.length)}, 0x${hex(s.data[op.card])}`;
+      case "xor": return `XOR ${addr(a)}, 0x${hex(s.data[op.card])}`;
+      case "xchg": return `XCHG ${addr(seat)}, ${addr(a)}`;
+      case "mov": return `MOV ${addr(a)}, ${addr(b)}`;
+      case "nop": return "NOP";
+      default: return `${op.kind.toUpperCase()} 0x${hex(s.decisions[0][1])}`;
+    }
+  }
+
+  function stackTrace(s, patch = null) {
+    const values = s.memory.map(c => c === null ? null : s.data[c]);
+    const sources = values.map((_, i) => i), rows = [values.slice()];
+    const stack = s.pending.slice();
+    if (patch) stack.push({ ...patch, seat: current(s) });
+    for (const op of stack.reverse()) {
+      const [a, b] = op.targets, i = op.seat;
+      if (op.kind === "xor") values[a] ^= s.data[op.card];
+      else if (op.kind === "xchg") {
+        [values[i], values[a]] = [values[a], values[i]];
+        [sources[i], sources[a]] = [sources[a], sources[i]];
+      } else if (op.kind === "mov") {
+        values[a] = values[b]; sources[a] = sources[b];
+      } else if (op.kind !== "nop") throw new Error("unknown stack instruction");
+      rows.push(values.slice());
+    }
+    return { rows, sources, stack };
+  }
+
+  function stackStep(s, a) {
+    const seat = current(s), n = s.players.length;
+    if (s.decisions.length) {
+      const [, value] = s.decisions.shift();
+      if (a.kind === "execute") executeValue(s, seat, value);
+      if (!s.decisions.length) {
+        if (s.round < s.config.rounds) {
+          s.discard.push(...s.memory, ...s.pending.map(op => op.card));
+          s.memory.fill(null);
+          s.pending = [];
+          s.players.forEach((p, i) => draw(s, i, s.config.hand_size - p.hand.length));
+        }
+        endRound(s);
+      }
+      return;
+    }
+    const hand = s.players[seat].hand;
+    hand.splice(hand.indexOf(a.card), 1);
+    if (a.kind === "load") s.memory[(seat + 1) % n] = a.card;
+    else s.pending.push({ seat, card: a.card, kind: a.kind, targets: a.targets.slice() });
+    s.turnInRound++;
+    if (s.turnInRound !== 2 * n) return;
+    const { rows, sources, stack } = stackTrace(s);
+    log(s, "-- Run stack (top first) --");
+    stack.forEach((op, k) => log(s, `  ${stackInstruction(s, op.seat, op)} -> ${rows[k+1].map(hex).join(" ")}`));
+    for (const i of s.order) {
+      s.decisions.push([i, rows[rows.length-1][i]]);
+      s.stats.echoes++;
+      if (sources[i] !== i) s.stats.stolen++;
+    }
   }
 
   function shift(s) {
@@ -668,6 +787,7 @@ const Echoes = (() => {
   function rankKey(s, p) {
     const rule = s.config.tie_break;
     if (rule === "none") return [p.vp];
+    if (rule === "finish") return [p.vp, p.programs, ...p.programRounds.slice().reverse().map(r => -r)];
     if (rule === "programs") return [p.vp, p.programs, p.supply];
     return [p.vp, p.supply];
   }
@@ -706,11 +826,28 @@ const Echoes = (() => {
     if (d1 < d0) return Math.max(pips, W.sheet * sh.bonus * (d0 - d1) / Math.max(1, bits(sh.inp ^ sh.out)));
     return pips;
   }
+  function stackValue(s, seat) {
+    const projected = s.decisions.length ? s.players.map(() => null) : stackTrace(s).rows.at(-1);
+    for (const [i, d] of s.decisions) projected[i] = d;
+    const values = s.players.map((p, i) => {
+      const sh = s.sheets[i];
+      if (!sh) return p.vp;
+      const need = s.registers[i] ^ sh.out, distance = bits(need);
+      const partial = s.round < s.config.rounds ? 2 : 0;
+      const gain = d => d == null ? 0 : d === need ? sh.bonus : Math.max(0, distance - bits(need ^ d)) * partial;
+      const progress = partial * (bits(sh.inp ^ sh.out) - distance);
+      let score = p.vp + (projected[i] === need ? sh.bonus : progress + gain(projected[i]));
+      if (!s.pending.length && !s.decisions.length) score += 0.65 * gain(projected[(i + 1) % s.players.length]);
+      return score;
+    });
+    return values[seat] - Math.max(...values.filter((_, i) => i !== seat));
+  }
   function evaluate(s, seat, previewManips = true) {
     if (s.gameOver) {
       const vps = s.players.map((p) => p.vp);
       return 100 * (vps[seat] - Math.max(...vps.filter((_, i) => i !== seat)));
     }
+    if (s.config.cpu_cycle === "stack") return stackValue(s, seat);
     let pv = s;
     if (previewManips && s.pending.length) { pv = clone(s); resolveManipulations(pv); }
     const cfg = s.config;
@@ -787,6 +924,7 @@ const Echoes = (() => {
   const BOTS = {
     random: (s, seat, rng) => randomAction(s, rng),
     greedy: (s, seat, rng) => greedyChoose(s, seat, rng),
+    mcfast: (s, seat, rng) => mcChoose(s, seat, rng, { candidates: 4, samples: 8 }),
     mc: (s, seat, rng) => mcChoose(s, seat, rng),
   };
   function botMove(s, name, rng) {
@@ -795,7 +933,8 @@ const Echoes = (() => {
   }
 
   return {
-    DEFAULT_CONFIG, MODULE_SETTINGS, viewFor, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, PROGRAM_DECK, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
+    DEFAULT_CONFIG, MODULE_SETTINGS, viewFor, DEFAULT_DECK, RACE_DECK, RACE_CONFIG, STACK_CONFIG, PROGRAM_DECK, KIND_TEXT, MANIPULATIONS, TARGETS_NEEDED,
+    stackInstruction, stackTrace,
     bits, hex, makeRng, newGame, current, turnSeat, clone, trackCards, find, claimant, legalActions, validate,
     step, winners, rankKey, compareRank, describeEffect, describeAction, cardName, seatChar, botMove, evaluate,
   };

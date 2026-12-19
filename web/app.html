@@ -1,7 +1,11 @@
+<!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Race Condition</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<!--theme--><!--/theme-->
+<!--theme--><link rel="stylesheet" href="theme.css"><script src="theme.js"></script><!--/theme-->
 <style>
 /* VOICE a game prototype that reads like source code: clear before clever
    IDEA the board is an editor buffer: viruses are structs, the program stack is an array, moves are function calls
@@ -161,10 +165,55 @@ ol.rules{margin:6px 0;padding-left:22px;font-size:14px}
 ol.rules li{margin-bottom:5px}
 ol.rules li::marker{color:var(--faint)}
 code{color:var(--fn)}
+/* V2: each column follows an address through one run of the CPU. */
+.trace{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;text-align:center}
+.trace th,.trace td{padding:6px 3px;border-top:1px solid var(--line)}
+.trace thead th{border:0}
+.trace th:first-child{width:clamp(174px,31%,300px);text-align:left}
+.trace th{font-weight:500}
+.v2 .addr{color:var(--pc);font-weight:700}
+.trace .mine{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.trace .active{background:var(--sel);color:var(--fg)}
+.trace .changed{color:var(--num);font-weight:700}
+.trace .out{border-top:2px solid var(--line);font-weight:700}
+.trace .src{color:var(--muted);font-size:12px}
+.trace .author{display:inline-block;width:2ch;color:var(--pc);font-weight:700}
+.stack-head{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;color:var(--fg)}
+.stack-head .phase{color:var(--kw);font-family:var(--mono);font-weight:700}
+.v2 .hand{grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px}
+.v2 .hcard{min-height:90px;align-items:center;justify-content:center;gap:6px;padding:8px 4px}
+.v2 .hcard .nm{color:var(--num);font-size:20px}
+.v2 .hcard .bit{width:18px;height:21px}
+.v2 .hcard .kt{color:var(--kw);font-weight:700}
+.v2 .hcard.sel,.v2 .btn[aria-pressed=true]{background:var(--sel);border-color:var(--accent)}
+.v2 .btn[aria-pressed=true]{box-shadow:inset 0 -3px var(--accent)}
+.v2 .err:empty,.v2 .acts:empty{display:none}
+.v2 .panel .prompt{font-size:14px}
+.v2 .patchops{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px}
+.patchops label{display:flex;align-items:center;gap:6px;color:var(--var)}
+.v2 .play .panel:first-child{display:flex;flex-direction:column}
+.v2 #hand{order:1}.v2 #decide{order:2}.v2 #acts{order:3}.v2 #err{order:4}
+.v2 .players{grid-template-columns:repeat(auto-fit,minmax(min(100%,188px),1fr))}
+.v2 .pl .vp{font-size:19px}
+.v2 .pl .reg{gap:4px 8px}
+.v2 .pl .top .who{overflow-wrap:anywhere}
+.v2 .pl .prog{display:block;width:100%}
+@media(max-width:650px){
+  .trace{font-size:12px}.trace th:first-child{width:124px}.trace .src,.trace .wide{display:none}
+  .trace th,.trace td{padding:6px 1px}.trace .author{width:1.5ch}
+  .v2 .players{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .v2 .pl{padding:6px}.v2 .pl .bit{width:15px;height:18px;font-size:11px}
+  .v2 .pl .top{gap:4px}.v2 .pl .nm{font-size:13px}.v2 .pl .reg{margin-top:4px}
+  .v2 .hand{grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
+  .v2 .hcard .bit{width:13px;height:18px;font-size:11px}
+  .v2 .hcard .nm{font-size:16px}.v2 .hcard{min-height:78px}
+}
 @media(max-width:760px){.play,.below{grid-template-columns:minmax(0,1fr)}.cpu{flex-basis:100%}.slotwrap{flex:1 1 140px}.loadhere{flex:1 1 140px;min-height:56px}.hand{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
 @media(max-width:460px){body{font-size:14px}.players{grid-template-columns:minmax(0,1fr)}.board{padding:8px}.lanes{gap:6px}.lane{padding:5px}.lh{flex-direction:column;font-size:13px}.tc-echo{white-space:normal}.slotwrap{flex:1 1 45%}.btn{padding:0 10px}}
 </style>
 
+</head>
+<body>
 <div class="wrap">
   <header>
     <div>
@@ -192,7 +241,7 @@ code{color:var(--fn)}
   <section class="board" aria-label="Program stack">
     <p class="bhead c" id="bhead"></p>
     <div id="track"></div>
-    <div class="flow" id="flow"></div>
+    <div class="flow" id="flow" aria-live="polite"></div>
   </section>
 
   <section class="play">
@@ -225,10 +274,11 @@ code{color:var(--fn)}
   <form class="dialog" id="setupForm">
     <h2><span class="f">new_game</span>(<span class="dim">{</span> <span class="c">// setup</span></h2>
     <div class="form" style="margin-bottom:12px">
-      <label>game<select id="gameKind"><option value="race">Race Condition</option><option value="classic">Contested Echoes (classic)</option></select></label>
+      <label>game<select id="gameKind"><option value="race2">Race Condition v2 · Code stack</option><option value="race">Race Condition v1 · Locks</option><option value="classic">Contested Echoes (classic)</option></select></label>
       <label>seed<input id="seed" type="number" min="1"></label>
     </div>
     <div class="seatrow" id="seats"></div>
+    <p id="stackOpts" class="note">Six rounds · five cards each. Send data to the next seat, then push code to divert it. The last instruction runs first.</p>
     <div class="form" id="raceOpts">
       <label>pipeline_depth <span class="c">// CPU runs once the stack holds this many</span><select id="pipeline_depth"><option>3</option><option>4</option><option>5</option><option selected>6</option><option>7</option></select></label>
       <label>programs <span class="c">// which program deck, how hard</span><select id="sheet_distances"><option value="printed:1,2">printed deck: 40 cards, 1-2 bits</option><option value="all:1,2">every pair, 1-2 bits</option><option value="all:2,3">every pair, 2-3 bits</option><option value="all:1,2,3">every pair, 1-3 bits</option></select></label>
@@ -244,7 +294,7 @@ code{color:var(--fn)}
       <label class="ck"><input id="echo_to_owner" type="checkbox">echo_to_owner <span class="c">// echoes always pay the owner</span></label>
       <label class="ck"><input id="lock_echo_slot" type="checkbox">lock_echo_slot <span class="c">// no cubes in the echo slot</span></label>
     </div>
-    <div class="form" style="margin-top:10px">
+    <div class="form" id="legacyOpts" style="margin-top:10px">
       <label>turn_order<select id="turn_order"><option value="score">Scheduler: leader first, trailing virus last</option><option value="rotate">Rotate start player</option><option value="score_final">Leader first, final round only</option></select></label>
       <label>tie_rule <span class="c">// ties without the owner</span><select id="tie_rule"><option value="owner_then_fizzle">Lost (fizzles)</option><option value="owner_then_seat">Next seat after owner</option></select></label>
       <label>tie_break <span class="c">// after VP</span><select id="tie_break"><option value="programs">Most programs, then most locks left</option><option value="supply">Most locks/cubes left</option><option value="none">None: shared win</option></select></label>
@@ -275,9 +325,7 @@ code{color:var(--fn)}
   </div>
 </div>
 
-<script>
-/*__ENGINE__*/
-</script>
+<script src="engine.js"></script>
 <script>
 {
 const X = Echoes;
@@ -287,7 +335,7 @@ const COLORS = ["var(--A)", "var(--B)", "var(--C)", "var(--D)", "var(--E)", "var
 const BOTNAME = { human: "Human", greedy: "Greedy bot", mcfast: "Monte Carlo bot", mc: "Monte Carlo bot", random: "Random bot" };
 // Online play: the server swaps null for {"token": "..."} (see echoes/server.py).
 const ONLINE = /*__ONLINE__*/null;
-const SEAT_OPTS = [["human", "human"], ["greedy", "greedy bot"], ["mc", "Monte Carlo bot"], ["random", "random bot"], ["", "empty"]];
+const SEAT_OPTS = [["human", "human"], ["greedy", "greedy bot"], ["mcfast", "Monte Carlo bot (quick)"], ["mc", "Monte Carlo bot"], ["random", "random bot"], ["", "empty"]];
 const RACE_TEXT = {
   plain: "", rally: "Place up to 2 locks on any cards",
   delay: "End of turn: target moves 1 place away from the CPU",
@@ -296,7 +344,7 @@ const RACE_TEXT = {
   sabotage: "End of turn: remove 2 rival locks from target",
 };
 
-let setup = { kind: "race", seats: ["greedy", "greedy", "human", "greedy"], config: {}, seed: 7 };
+let setup = { kind: "race2", seats: ["human", "greedy", "greedy", "greedy"], config: {}, seed: 7 };
 let history = [];
 let G = null, botRng = null, timer = null;
 let ui = { card: null, mode: null, targets: [], err: "" };
@@ -309,6 +357,7 @@ const solo = () => !!ONLINE || humans().length === 1;
 const seatName = (i) => (ONLINE && setup.names ? setup.names[i] : "") || BOTNAME[setup.seats[i]];
 const who = (i) => (ONLINE ? `${X.seatChar(i)} (${esc(seatName(i))})` : X.seatChar(i));
 const race = () => G.config.cpu_cycle === "turn";
+const v2 = () => G.config.cpu_cycle === "stack";
 const payload = () => G.config.payload;
 const kindText = (k) => (race() ? RACE_TEXT[k] : X.KIND_TEXT[k]);
 const lockWord = (n) => (payload() ? `lock${n === 1 ? "" : "s"}` : `cube${n === 1 ? "" : "s"}`);
@@ -359,7 +408,7 @@ function say(line) {
 }
 const RACE_MODULES = ["lock-and-load", "secret-locks"];   // optional rules (echoes/config.py KNOWN_MODULES)
 const bidding = () => !!(G.bidding && G.bidding.length) && !G.decisions.length;
-const fullConfig = () => (setup.kind === "race" ? { ...X.RACE_CONFIG, ...setup.config } : setup.config);
+const fullConfig = () => ({ ...(setup.kind === "race2" ? X.STACK_CONFIG : setup.kind === "race" ? X.RACE_CONFIG : {}), ...setup.config });
 
 function start(saved) {
   if (ONLINE) return onlineStart();
@@ -369,6 +418,7 @@ function start(saved) {
 
 function boot(replay) {
   clearTimeout(timer);
+  thinking = null;
   G = X.newGame(setup.seats.length, fullConfig(), setup.seed);
   botRng = X.makeRng(setup.seed * 7919 + 1);
   history = [];
@@ -415,7 +465,7 @@ function schedule() {
 function botTurn() {
   const cur = X.current(G);
   thinking = cur; render();
-  setTimeout(() => {
+  timer = setTimeout(() => {
     const a = X.botMove(G, setup.seats[cur], botRng);
     thinking = null;
     apply(a);
@@ -457,10 +507,18 @@ function render() {
 
 function renderHeader() {
   const c = G.config;
-  const cur = G.gameOver ? -1 : X.turnSeat(G);
+  document.querySelector(".wrap").classList.toggle("v2", v2());
+  $("subtitle").textContent = v2() ? "// v2 · Code stack · Send data, patch memory, complete your program."
+    : race() ? "// v1 · Locks · Viruses race to hijack a CPU." : "// Contested Echoes · Classic";
+  $("rulesLink").href = v2() ? "/rules/v2" : "/rules";
+  const cur = G.gameOver ? -1 : X.current(G);
   const done = new Set();
   if (c.turn_structure === "fixed") {
-    G.order.forEach((s, k) => { const n = G.players.length; const taken = Math.floor((G.turnInRound - k + n - 1) / n); if (taken >= c.turns_per_round) done.add(s); });
+    G.order.forEach((s, k) => {
+      const n = G.players.length;
+      if (v2() ? (G.decisions.length ? !G.decisions.some(d => d[0] === s) : k < G.turnInRound % n)
+               : G.turnInRound - k >= (c.turns_per_round - 1) * n + 1) done.add(s);
+    });
   } else G.players.forEach((_, i) => { if (G.tokens[i] === 0) done.add(i); });
   $("roundInfo").innerHTML = G.gameOver ? `<span class="c">// game over</span>` :
     `<span><span class="v">round</span> <span class="n">${G.round}</span>/<span class="n">${c.rounds}</span></span><span class="v">${c.turn_order === "score" ? "scheduler" : "order"}:</span>` +
@@ -485,12 +543,12 @@ function renderPlayers() {
       reg = `<div class="reg">${bitsHtml(G.registers[i], mine && sh ? sh.out : undefined)}<span class="hexv">${hx(G.registers[i])}</span>
         <span class="prog"><span class="v">program</span> ${sh ? (mine ? `<b class="n">${hx(sh.inp)} ${ARROW} ${hx(sh.out)}</b> ${cm(`${togo} bit${togo === 1 ? "" : "s"} to flip, +${sh.bonus} VP`)}` : `<span class="c">/* secret */</span>`) : `<span class="k">null</span>`}${done ? ` ${DOT} <span class="n">${done}</span> done` : ""}</span></div>`;
     }
-    const claimTxt = payload() ? `leads ${leads.length} card${leads.length === 1 ? "" : "s"}` : `+${leads.reduce((a, tc) => a + G.table[tc.card].echo.vp, 0)} on track`;
+    const claimTxt = v2() ? `<span class="note">${p.hand.length} cards</span>` : payload() ? `leads ${leads.length} card${leads.length === 1 ? "" : "s"}` : `+${leads.reduce((a, tc) => a + G.table[tc.card].echo.vp, 0)} on track`;
     return `<div class="pl${cur === i ? " turn" : ""}" style="--pc:${COLORS[i]}">
       <div class="top"><span class="nm">${payload() ? "virus " : "player "}${X.seatChar(i)}</span>${me}<span class="who">${esc(seatName(i))}${status ? ` ${DOT} ` + status : ""}</span></div>
       <div class="top" style="margin-top:6px"><span class="vp">${p.vp} <small>VP</small></span><span>${claimTxt}</span></div>
       ${reg}
-      <div class="row"><span class="cubes">${'<i class="cube"></i>'.repeat(p.supply)}</span><span>${p.supply} ${lockWord(p.supply)} ready, ${p.reserve} to earn</span><span>${p.hand.length} card${p.hand.length === 1 ? "" : "s"}</span>${tokens}</div>
+      ${v2() ? "" : `<div class="row"><span class="cubes">${'<i class="cube"></i>'.repeat(p.supply)}</span><span>${p.supply} ${lockWord(p.supply)} ready, ${p.reserve} to earn</span><span>${p.hand.length} card${p.hand.length === 1 ? "" : "s"}</span>${tokens}</div>`}
     </div>`;
   }).join("");
 }
@@ -512,7 +570,157 @@ function trackCardHtml(tc, si, idx) {
   </button>`;
 }
 
+// ---------- Race Condition v2 ----------
+const stackPhase = () => G.gameOver ? "Finished" : G.decisions.length ? "3 · Decide"
+  : G.turnInRound < G.players.length ? "1 · Load" : "2 · Patch";
+const stackMove = () => ({ kind: ui.mode, card: ui.card, targets: ui.targets });
+const stackMine = () => !G.gameOver && viewer === X.current(G) && isHuman(viewer);
+
+// Recreate the public preview after each push. This also works on reconnect.
+function deliveryChanges() {
+  const mine = G.pending.findIndex(op => op.seat === viewer);
+  if (mine < 0 || mine === G.pending.length - 1) return "";
+  const changes = [];
+  let previous;
+  for (let k = mine; k < G.pending.length; k++) {
+    const op = G.pending[k];
+    const partial = { ...G, pending: G.pending.slice(0, k + 1) };
+    const value = X.stackTrace(partial).rows.at(-1)[viewer];
+    if (k === mine) changes.push("Your preview " + hx(value));
+    else if (value !== previous) changes.push(`${X.seatChar(op.seat)}’s ${op.kind.toUpperCase()} → ${hx(value)}`);
+    previous = value;
+  }
+  return changes.length > 1 ? `<span class="note">${changes.join(" · ")}</span>` : "";
+}
+
+function renderStack() {
+  const mine = stackMine();
+  const staged = mine && ui.card !== null && !G.decisions.length;
+  const next = (X.current(G) + 1) % G.players.length;
+  const loading = G.turnInRound < G.players.length && !G.gameOver;
+  const settled = !!G.decisions.length || G.gameOver;
+  const trace = X.stackTrace(G, staged && !loading ? stackMove() : null);
+  if (staged && loading) trace.rows[0][next] = G.data[ui.card];
+  const out = trace.rows.at(-1);
+  const col = i => i === viewer ? "mine" : "";
+  const addr = i => `<span class="addr" style="--pc:${COLORS[i]}">[${X.seatChar(i)}]</span>`;
+  const values = (row, prev) => row.map((v, i) => {
+    if (v === null) return `<td class="${col(i)} dim">—</td>`;
+    const diff = prev && prev[i] !== v;
+    return `<td class="${col(i)}${diff ? " changed" : ""}"><span class="wide">0x</span>${X.hex(v)}</td>`;
+  }).join("");
+  $("bhead").innerHTML = `<span class="stack-head"><span class="phase">${stackPhase()}</span>
+    <span>${loading ? "One input per address" : settled ? "CPU run complete" : "Preview · last patch runs first"}</span></span>`;
+  const headers = G.players.map((_, i) => `<th class="${col(i)}" scope="col">${addr(i)}${i === viewer ? '<span class="wide"> you</span>' : ""}</th>`).join("");
+  const instructions = trace.stack.map((op, k) => {
+    const draft = staged && !loading && k === 0;
+    return `<tr class="${draft ? "active" : ""}"><th scope="row"><b class="author" style="--pc:${COLORS[op.seat]}">${X.seatChar(op.seat)}</b>
+      ${esc(X.stackInstruction(G, op.seat, op))}${draft ? '<span class="wide c"> // draft</span>' : ""}</th>
+      ${values(trace.rows[k+1], trace.rows[k])}</tr>`;
+  }).join("");
+  const delivery = loading ? "" : `<tr class="out"><th scope="row">${settled ? "Delivered" : "If run now"}</th>` +
+    out.map((d,i) => `<td class="${col(i)}">${hx(d)}${trace.sources[i] === i ? "" : `<span class="src"> ← ${addr(trace.sources[i])}</span>`}</td>`).join("") + "</tr>";
+  $("track").innerHTML = `<table class="trace" aria-label="Execution order and memory after each instruction">
+    <thead><tr><th scope="col">Memory</th>${headers}</tr></thead><tbody>
+    <tr class="${staged && loading ? "active" : ""}"><th scope="row">${staged && loading ? "Input preview" : "Inputs"}</th>${values(trace.rows[0])}</tr>
+    ${instructions}${delivery}</tbody></table>`;
+  const sh = viewer !== null && G.sheets[viewer];
+  const show = viewer !== null && (solo() || mine) && sh && (!settled || G.decisions.some(([i]) => i === viewer));
+  const need = show ? G.registers[viewer] ^ sh.out : null;
+  let info = show ? `<span>Need <b class="n">${hx(need)}</b> ${bitsHtml(need)} for +${sh.bonus} VP</span>` : "";
+  if (show && !loading) {
+    const d = out[viewer], after = G.registers[viewer] ^ d;
+    const left = X.bits(after ^ sh.out);
+    info += `<span>Apply ${hx(d)} → <b class="${left ? "n" : "ok"}">${hx(after)}</b> · ${left ? left + (left === 1 ? " bit left" : " bits left") : "would complete your program"}</span>`;
+    if (settled) info += deliveryChanges();
+    if (staged) {
+      const before = X.stackTrace(G).rows.at(-1);
+      const changes = out.flatMap((v, i) => v === before[i] ? [] : [`${addr(i)} ${hx(before[i])} → ${hx(v)}`]);
+      info += `<span class="note">Your patch · ${changes.join(" · ") || "no delivery values change"}</span>`;
+    }
+  }
+  $("flow").innerHTML = info || cm(loading ? "Addresses stay in seat order" : "Each row shows memory after that instruction");
+}
+
+function renderStackAction() {
+  const cur = X.current(G), me = viewer !== null && G.players[viewer];
+  const mine = stackMine(), loading = G.turnInRound < G.players.length, deciding = G.decisions.length;
+  const next = (cur + 1) % G.players.length;
+  let prompt = "", acts = "", choices = "";
+  if (G.gameOver) prompt = "Game over.";
+  else if (!mine) prompt = `Waiting for <b>${who(cur)}</b> to ${deciding ? "apply or discard" : loading ? "send data" : "push code"}.`;
+  else if (deciding) {
+    const d = G.decisions[0][1], reg = G.registers[cur], sh = G.sheets[cur];
+    const after = reg ^ d;
+    prompt = d ? `Apply <b>${hx(d)}</b> to flip the lit bits, or discard it to keep your register.`
+      : "You received 0x0. Both choices leave your register unchanged.";
+    choices = `<div class="reg">${bitsHtml(reg, sh?.out)} ${hx(reg)} XOR ${bitsHtml(d)} ${hx(d)} → ${bitsHtml(after, sh?.out)} ${hx(after)}
+      ${sh && after === sh.out ? `<b class="ok">+${sh.bonus} VP</b>` : ""}</div>`;
+    acts = `<button class="btn primary" data-act="execute">Apply ${hx(d)}</button><button class="btn" data-act="discard">Discard · keep ${hx(reg)}</button>`;
+  } else {
+    const later = G.players.length - G.pending.length - 1;
+    const timing = later === 0 ? "Your code runs first."
+      : `<b>${later}</b> more ${later === 1 ? "player can" : "players can"} push code above yours.`;
+    prompt = loading ? `Pick a value to send to <b>[${X.seatChar(next)}]</b>. Save a card to patch memory next.`
+      : `Pick a card to patch memory. ${timing}`;
+    if (ui.card !== null) {
+      if (!loading) {
+        const op = G.table[ui.card].name.toLowerCase();
+        const button = (kind, label) => `<button class="btn" data-act="${kind}" aria-pressed="${ui.mode === kind}">${label}</button>`;
+        const picker = (title, k) => `<label>${title}<select data-operand="${k}">` +
+          G.players.map((_, i) => `<option value="${i}"${i === ui.targets[k] ? " selected" : ""}
+            ${ui.mode === "xchg" && i === cur ? " disabled" : ""}>[${X.seatChar(i)}]${i === cur ? " you" : ""}</option>`).join("") + "</select></label>";
+        const operands = { xor: () => picker("Flip bits at", 0), xchg: () => picker("Swap your input with", 0),
+          mov: () => picker("Write to", 0) + picker("Copy from", 1), nop: () => "Spend this card without changing memory." };
+        choices = `<div class="patchops">${button("xor", "XOR " + hx(G.data[ui.card]))}${button(op, op.toUpperCase())}${button("nop","NOP")}</div>
+          <div class="patchops note">${operands[ui.mode]()}</div>`;
+      }
+      const desc = X.stackInstruction(G, cur, stackMove());
+      acts = `<button class="btn primary" data-act="confirm">${loading ? "Send " + hx(G.data[ui.card]) + " to [" + X.seatChar(next) + "]" : "Push " + esc(desc)}</button>
+        <button class="btn" data-act="cancel">Cancel</button>`;
+    }
+  }
+  $("prompt").innerHTML = prompt;
+  $("acts").innerHTML = acts;
+  $("decide").innerHTML = choices;
+  $("err").textContent = ui.err;
+  $("hand").innerHTML = !me || !(mine || solo()) || deciding || G.gameOver ? "" : me.hand.map(c =>
+    `<button data-hand="${c}" class="hcard${ui.card === c ? " sel" : ""}${mine ? "" : " off"}" ${mine ? "" : "disabled"}
+      aria-pressed="${ui.card === c}" aria-label="${hx(G.data[c])}, XOR or ${G.table[c].name}">
+      <span class="nm">${hx(G.data[c])}</span>${bitsHtml(G.data[c])}<span class="kt">${G.table[c].name}</span></button>`
+  ).join("");
+}
+
+function stackClick(t) {
+  const act = t.dataset.act, cur = X.current(G), next = (cur + 1) % G.players.length;
+  if (G.decisions.length) {
+    if (act === "execute" || act === "discard") submit({ kind: act, card: null, targets: [] });
+    return;
+  }
+  if (act === "confirm") return submit(stackMove());
+  if (act === "cancel") ui = { card: null, mode: null, targets: [], err: "" };
+  else if (t.dataset.hand !== undefined) {
+    ui.card = +t.dataset.hand;
+    ui.mode = G.turnInRound < G.players.length ? "load" : "xor";
+    ui.targets = ui.mode === "load" ? [] : [cur];
+  } else {
+    ui.mode = act;
+    ui.targets = act === "nop" ? [] : act === "mov" ? [cur,next] : [act === "xor" ? cur : next];
+  }
+  render();
+}
+$("decide").addEventListener("change", ev => {
+  const k = ev.target.dataset.operand;
+  if (k === undefined || !v2() || !stackMine()) return;
+  const addr = +ev.target.value;
+  if (ui.mode === "mov" && ui.targets[1-k] === addr) ui.targets[1-k] = ui.targets[k];
+  ui.targets[k] = addr;
+  render();
+  $("decide").querySelector(`[data-operand="${k}"]`)?.focus();
+});
+
 function renderTrack() {
+  if (v2()) return renderStack();
   if (race()) {
     const q = G.slots[0];
     const depth = G.config.pipeline_depth;
@@ -571,6 +779,7 @@ function decisionHtml() {
 }
 
 function renderAction() {
+  if (v2()) return renderStackAction();
   const cur = G.gameOver ? -1 : X.current(G);
   const myTurn = !G.gameOver && isHuman(cur) && viewer === cur;
   const deciding = myTurn && G.decisions.length > 0;
@@ -658,6 +867,16 @@ function renderLog() {
 }
 
 function renderRules() {
+  if (v2()) {
+    $("rules").innerHTML = `<ol class="rules">
+      <li>Match your four-bit register to your secret output. A dashed tile needs flipping. Your program pays 4 VP per bit of its original challenge, then you start a new one.</li>
+      <li><b>Load.</b> Send one card's value to the next letter. The last seat sends to A. Each round the leader moves first and tied seats rotate.</li>
+      <li><b>Patch.</b> Pick another card. Flip bits with XOR, use its printed command, or spend it as NOP. Preview your patch before pushing it.</li>
+      <li><b>Run.</b> Last patch first. Read down the table to see how memory changes. A delivery from another address counts as rerouted, even if copied.</li>
+      <li><b>Decide.</b> Apply your delivered value to flip your register's matching bits or discard it for no points. Refill to five cards.</li>
+      <li>Most VP after six rounds wins. More completed programs break a tie. Then compare completion rounds from the last program backwards. Earlier wins. Identical records share the win.</li></ol>`;
+    return;
+  }
   $("rules").innerHTML = race() ? `<ol class="rules">
     <li>You are a virus. Your <b>register</b> is four bits (8 4 2 1), shown as a hex digit. Your secret <b>program</b> says which value to turn it into.</li>
     <li>On your turn do one thing: <code>load()</code> a card (its instruction happens, then it goes to the back of the stack with one of your locks on it)${G.config.secret_locks ? " or" : ","} <code>fetch(2)</code> cards${G.config.secret_locks ? "" : ", or <code>place_locks(2)</code> on cards in the stack"}.</li>
@@ -675,6 +894,14 @@ function renderRules() {
 }
 
 function renderRef() {
+  if (v2()) {
+    $("ref").innerHTML = `<tr><th>Patch</th><th>Effect when run</th></tr>
+    <tr><td>XOR [B], 0x2</td><td>Flip the 2 bit at B. Any card supplies a mask.</td></tr>
+    <tr><td>XCHG [A], [B]</td><td>Swap your own address A with B.</td></tr>
+    <tr><td>MOV [A], [B]</td><td>Copy B to A. Destination first, source unchanged.</td></tr>
+    <tr><td>NOP</td><td>Use any card. Leave memory unchanged.</td></tr>`;
+    return;
+  }
   const deck = setup.kind === "race" ? X.RACE_DECK : X.DEFAULT_DECK;
   const isRace = setup.kind === "race";
   $("ref").innerHTML = isRace
@@ -730,7 +957,7 @@ function turnAlert() {
   beep();
   try {
     const n = new Notification("Your move · Race Condition", {
-      body: G.decisions.length ? "You captured data: execute or bank it." : `Round ${G.round}: it's your turn.`, tag: `race-${gameId}` });
+      body: G.decisions.length ? (v2() ? "Apply or discard your delivery." : "You captured data: execute or bank it.") : `Round ${G.round}: it's your turn.`, tag: `race-${gameId}` });
     n.onclick = () => { window.focus(); n.close(); };
   } catch (e) { /* phones need email or ntfy instead */ }
 }
@@ -889,7 +1116,7 @@ function applyView(v) {
   }
   if (recent.length > 40) recent = recent.slice(-40);
   fresh = new Set();
-  if (first || X.current(G) !== cur0) ui = { card: null, mode: null, targets: [], err: "" };
+  if (first || X.current(G) !== cur0 || (v2() && G.log.length > before)) ui = { card: null, mode: null, targets: [], err: "" };
   if (first) { renderRules(); renderRef(); loadAlertPref(); renderNotify(v.notify); }
   renderAccount(v.account); renderSurvey(v.survey);
   render(); schedule();
@@ -901,7 +1128,7 @@ function sendMove(a) {
   if (sending) return;
   sending = true;
   fetch(`/api/${ONLINE.token}/action`, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind: a.kind, card: a.card ?? null, targets: a.targets || [], extra: a.extra || [] }) })
+    body: JSON.stringify({ kind: a.kind, card: a.card ?? null, targets: a.targets || [], extra: a.extra || [], version: G.version }) })
     .then(async (r) => {
       const body = await r.json().catch(() => ({}));
       if (!r.ok) { ui.err = body.error || "The server refused that move."; render(); return; }
@@ -920,6 +1147,7 @@ document.addEventListener("click", (ev) => {
   const cur = X.current(G);
   if (!isHuman(cur) || viewer !== cur) return;
   ui.err = "";
+  if (v2()) return stackClick(t);
   if (G.decisions.length) {
     if (t.dataset.act === "execute" || t.dataset.act === "bank") submit({ kind: t.dataset.act, card: G.decisions[0][1], targets: [] });
     return;
@@ -977,15 +1205,17 @@ function showEnd() {
   const done = (i) => G.players[i].programs;
   const nm = (i) => (ONLINE ? `${X.seatChar(i)} (${seatName(i)})` : X.seatChar(i));
   $("endTitle").innerHTML = (w.length > 1 ? `<span class="v">winners</span> = [${w.map((i) => esc(nm(i))).join(", ")}]` : `<span class="v">winner</span> = ${esc(nm(w[0]))}`) + ` ${cm(w.length > 1 ? "shared win" : (payload() ? "virus" : "player") + " " + X.seatChar(w[0]) + " wins")}`;
-  $("endRank").innerHTML = order.map((i) => `<div style="--pc:${COLORS[i]}"><span>${X.seatChar(i)} ${DOT} ${esc(seatName(i))}${payload() ? ` ${DOT} ${done(i)} program${done(i) === 1 ? "" : "s"}` : ""}</span><span>${G.players[i].vp} VP</span></div>`).join("");
+  const times = i => v2() && done(i) ? " (R" + G.players[i].programRounds.join(", R") + ")" : "";
+  $("endRank").innerHTML = order.map((i) => `<div style="--pc:${COLORS[i]}"><span>${X.seatChar(i)} ${DOT} ${esc(seatName(i))}${payload() ? ` ${DOT} ${done(i)} program${done(i) === 1 ? "" : "s"}${times(i)}` : ""}</span><span>${G.players[i].vp} VP</span></div>`).join("");
   const st = G.stats;
-  $("endStats").textContent = payload()
+  $("endStats").textContent = v2() ? `${st.echoes} deliveries, ${st.stolen} rerouted, ${st.sheets} programs completed.${ONLINE ? "" : ` Seed ${setup.seed}.`}` : payload()
     ? `${st.echoes} cards executed, ${st.stolen} hijacked, ${st.sheets} programs completed.${ONLINE ? "" : ` Seed ${setup.seed}.`}`
     : `${st.echoes} echoes resolved, ${st.stolen} stolen, ${st.fizzled} fizzled. Seed ${setup.seed}.`;
   const [p1, p2] = order.map((i) => G.players[i]);
   if (w.length === 1 && p2 && p1.vp === p2.vp) {
-    const how = p1.programs !== p2.programs && G.config.tie_break === "programs" ? "more programs completed" : `more ${lockWord(2)} left`;
-    $("endStats").textContent += ` Tied on VP; won on ${how}.`;
+    const how = p1.programs !== p2.programs && (v2() || G.config.tie_break === "programs") ? "more programs completed"
+      : v2() ? "earlier program completion" : `more ${lockWord(2)} left`;
+    $("endStats").textContent += ` ${how[0].toUpperCase() + how.slice(1)} broke the tie on VP.`;
   }
   $("endSurveyBtn").hidden = !(ONLINE && !$("surveyBox").hidden);
   $("endDlg").hidden = false;
@@ -994,14 +1224,20 @@ $("endClose").onclick = () => { $("endDlg").hidden = true; };
 $("againBtn").onclick = () => { $("endDlg").hidden = true; setup.seed = 1 + Math.floor(Math.random() * 99999); boot([]); };
 $("endSetup").onclick = () => { $("endDlg").hidden = true; openSetup(); };
 
-function syncKind() { const r = $("gameKind").value === "race"; $("raceOpts").hidden = !r; $("classicOpts").hidden = r; }
+function syncKind() {
+  const kind = $("gameKind").value;
+  $("raceOpts").hidden = kind !== "race";
+  $("classicOpts").hidden = kind !== "classic";
+  $("legacyOpts").hidden = kind === "race2";
+  $("stackOpts").hidden = kind !== "race2";
+}
 $("gameKind").addEventListener("change", syncKind);
 
 function openSetup() {
   $("seats").innerHTML = [0, 1, 2, 3, 4].map((i) => `<label style="color:${COLORS[i]}">seat ${X.seatChar(i)}
     <select id="seat${i}">${SEAT_OPTS.map(([v, l]) => `<option value="${v}"${(setup.seats[i] || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>`).join("");
   $("gameKind").value = setup.kind;
-  const c = { ...X.DEFAULT_CONFIG, ...fullConfig() };
+  const c = { ...X.DEFAULT_CONFIG, ...(setup.kind === "race2" ? X.RACE_CONFIG : fullConfig()) };
   for (const k of ["turn_order", "turn_pattern", "turn_structure", "tie_rule", "tie_break", "rounds", "track_length", "pipeline_depth", "sheet_bonus_per_bit"]) $(k).value = c[k];
   $("sheet_distances").value = `${c.sheet_deck || "all"}:${c.sheet_distances.join(",")}`;
   if (!$("sheet_distances").value) $("sheet_distances").value = "printed:1,2";
@@ -1035,7 +1271,7 @@ $("setupForm").addEventListener("submit", (ev) => {
     config.track_length = +$("track_length").value;
     for (const k of ["echo_to_owner", "lock_echo_slot"]) config[k] = $(k).checked;
   }
-  setup = { kind, seats, config, seed: Math.max(1, +$("seed").value || 1) };
+  setup = { kind, seats, config: kind === "race2" ? {} : config, seed: Math.max(1, +$("seed").value || 1) };
   $("setup").hidden = true;
   boot([]);
 });
@@ -1044,3 +1280,5 @@ const hot = window.claude?.hot;
 if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
 }
 </script>
+</body>
+</html>
